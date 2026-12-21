@@ -56,7 +56,7 @@ export function CatalogCard({ app, index, onOpen }: {
           <div className={styles.cardMeta} id={`catalog-info-${app.id}`}>
             <span className={styles.tag}>{categoryLabel(app.category)}</span>
             {app.genres.length > 0 && <span className={styles.tag}>{app.genres.map(genreLabel).join(" · ")}</span>}
-            <span className={styles.storeStatus} data-checked={app.checked}>{app.statusLabel}</span>
+            {!app.checked && <span className={styles.storeStatus}>{app.statusLabel}</span>}
             <ArrowRight className={styles.arrow} aria-hidden="true" size={18} />
           </div>
         </div>

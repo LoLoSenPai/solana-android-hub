@@ -45,6 +45,7 @@ export function CatalogClient({ apps, intro }: {
   const emptyCategory = category !== "all" && !apps.some((app) => app.category === category);
   const emptyInventory = emptyCategory || !apps.length;
   const total = `${filtered.length} ${filtered.length === 1 ? "app" : "apps"}`;
+  const searchOnly = Boolean(query.trim()) && !filtered.length;
   const categoryName = category === "all" ? "All apps" : categoryLabel(category);
 
   useLayoutEffect(() => {
@@ -125,10 +126,10 @@ export function CatalogClient({ apps, intro }: {
     }}>
       <AvailableRequests requests={requests} apps={apps} />
       <header className={styles.heading}>
-        <h2 id="apps-title">{query.trim() ? "Results" : "Apps"}</h2>
-        <p className={styles.count} role="status" aria-atomic="true">{shown.length < filtered.length ? `Showing ${shown.length} of ${total}` : total}</p>
+        <h2 id="apps-title">{query.trim() ? "Search results" : "Apps"}</h2>
+        {!searchOnly && <p className={styles.count} role="status" aria-atomic="true">{shown.length < filtered.length ? `Showing ${shown.length} of ${total}` : total}</p>}
         <div className={styles.controls}>
-          {filtered.length > 0 && hasFilters && <button className={styles.reset} type="button" onClick={clear}>Clear filters</button>}
+          {(filtered.length > 0 || searchOnly) && hasFilters && <button className={styles.reset} type="button" onClick={clear}>Clear filters</button>}
           <details ref={panel} className={styles.filters}>
             <summary className={sort === "name" || view === "list" ? styles.hasFilters : undefined}>
               <SlidersHorizontal size={18} aria-hidden="true" /> Filters
@@ -189,7 +190,7 @@ export function CatalogClient({ apps, intro }: {
             }}>Show more apps</button>
           </div>}
         </>
-      ) : (
+      ) : !searchOnly && (
         <div className={styles.empty}>
           <h3>{emptyCategory ? `No apps in ${categoryName} yet` : emptyInventory ? "No apps on Dapport yet" : "No matching apps"}</h3>
           <p>{emptyInventory ? "Publishers can opt in to list their apps on Dapport." : "Try another search or clear the filters."}</p>

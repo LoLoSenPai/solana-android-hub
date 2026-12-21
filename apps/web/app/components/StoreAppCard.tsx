@@ -36,10 +36,8 @@ export function StoreAppCard({
           <strong>{categoryLabel(app.category)}</strong>
         </div>
         <div className="catalogue-list-status">
-          <span>Release checks</span>
-          <strong className={status.checked ? "is-approved" : "is-unverified"}>
-            {status.label}
-          </strong>
+          <span>{status.checked ? "Version" : "Release checks"}</span>
+          <strong>{status.checked ? app.latestRelease.versionName : status.label}</strong>
         </div>
         <Link className="card-action" href={href}>View app</Link>
       </article>
@@ -60,10 +58,10 @@ export function StoreAppCard({
           <div><h3><Link href={href}>{app.name}</Link></h3><p>{app.shortDescription ?? "Discover this Solana app"}</p><SolanaMobileRating rating={app.solanaMobileRating} /></div>
           <Link className="card-action" href={href}>View app</Link>
         </div>
-        <div className="catalogue-card-meta">
+        {(app.genres.length > 0 || !status.checked) && <div className="catalogue-card-meta">
           {app.genres.map((genre) => <span key={genre}>{genreLabel(genre)}</span>)}
-          <span className={status.checked ? "catalogue-status-solana" : "catalogue-status-dapport"}>{status.label}</span>
-        </div>
+          {!status.checked && <span className="catalogue-status-dapport">{status.label}</span>}
+        </div>}
       </div>
     </article>
   );

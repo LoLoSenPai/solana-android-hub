@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AvailableRequests } from "../app/catalog/AppRequests";
+import { storeIcon } from "../app/catalog/store-icon";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchCandidates, readRequests, requestKey, setRequested, storeRequests, submitRequest } from "../app/catalog/requests";
 
@@ -21,6 +22,14 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("app requests in this browser", () => {
+  it("accepts only supported image paths on the store asset host", () => {
+    const url = "https://solanaappstore.com/a/" + "c".repeat(64) + ".png";
+    expect(storeIcon(url)).toBe(url);
+    for (const unsafe of [url + "?ref=123", url.replace(".com", ".com.example"), url.replace("png", "svg"),
+      url.replace("https:", "http:"), url.replace("/a/", "/../"), null, "data:image/svg+xml,..."]) {
+      expect(storeIcon(unsafe)).toBeUndefined();
+    }
+  });
   it("browses suggestions without generating an ID or sharing it with searches", async () => {
     const signal = new AbortController().signal;
     request.mockResolvedValueOnce(Response.json({ items: [{ ...app, publisher: null, count: 2 }] }));

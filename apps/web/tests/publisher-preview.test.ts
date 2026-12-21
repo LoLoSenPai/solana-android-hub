@@ -4,12 +4,11 @@ import { loadListingPreview, publisherStatsSchema } from "../app/publisher/publi
 const lookup = vi.fn<typeof fetch>();
 const signal = new AbortController().signal;
 const packageName = "app.hillside";
-const requested = { packageName, name: "Example", publisher: "A studio", count: 8 };
-const release = {
-  packageName, previewOnly: false,
-  trust: { releaseAuthenticity: "server_binary_valid", solanaMobileApproval: "verified_approved" }
+const checked = {
+  kind: "checked", packageName, name: "Example", publisher: "A studio", iconUrl: "https://example.com/image.jpg", count: 8,
+  store: { status: "visible", versionCode: "40", versionName: "4.0" },
+  live: { slug: "example", versionCode: "35", versionName: "3.5" }
 };
-const listing = { name: "Example", slug: "example", publisher: null, latestRelease: release };
 
 beforeEach(() => {
   lookup.mockReset();
@@ -18,39 +17,40 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("publisher listing preview", () => {
-  it("uses only the exact requested package and its aggregate count before sign-in", async () => {
-    lookup.mockResolvedValueOnce(Response.json({ items: [] }))
-      .mockResolvedValueOnce(Response.json({ items: [
-        { ...requested, packageName: "app.hillside.demo", count: 300 },
-        { ...requested, logo: "https://example.com/image.jpg" }
-      ] }));
-    await expect(loadListingPreview(packageName, signal)).resolves.toEqual({
-      kind: "requested", name: "Example", publisher: "A studio", count: 8
+  it("loads both public release statuses and the aggregate count in one request", async () => {
+    lookup.mockResolvedValueOnce(Response.json(checked));
+    await expect(loadListingPreview(packageName, signal)).resolves.toEqual(checked);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith("/api/v1/publisher/listing-check?package=app.hillside", { signal, cache: "no-store" });
+  });
+
+  it("preserves a full package name longer than the catalogue search limit", async () => {
+    const longPackage = `app.${"a".repeat(251)}`;
+    lookup.mockResolvedValueOnce(Response.json({ ...checked, packageName: longPackage }));
+    await expect(loadListingPreview(longPackage, signal)).resolves.toMatchObject({ kind: "checked", packageName: longPackage });
+    expect(lookup.mock.calls[0]?.[0]).toBe(`/api/v1/publisher/listing-check?package=${longPackage}`);
+  });
+
+  it("keeps official availability independent of the public Dapport release", async () => {
+    lookup.mockResolvedValueOnce(Response.json({ ...checked, store: { status: "unavailable" } }));
+    await expect(loadListingPreview(packageName, signal)).resolves.toMatchObject({
+      kind: "checked", store: { status: "unavailable" }, live: checked.live
     });
-    expect(lookup).toHaveBeenLastCalledWith("/api/v1/requests?q=app.hillside", { signal, cache: "no-store" });
   });
 
-  it("links to an existing eligible listing without contacting the requests service", async () => {
-    lookup.mockResolvedValueOnce(Response.json({ items: [listing] }));
-    await expect(loadListingPreview(packageName, signal)).resolves.toEqual({
-      kind: "live", name: "Example", publisher: null, slug: "example"
-    });
-    expect(lookup).toHaveBeenCalledOnce();
-    expect(lookup).toHaveBeenCalledWith("/api/v1/catalog?channel=approved&query=app.hillside", { signal, cache: "no-store" });
-  });
-
-  it("never promotes partial matches, previews or unconfirmed versions to live listings", async () => {
-    lookup.mockResolvedValueOnce(Response.json({ items: [
-      { ...listing, latestRelease: { ...release, packageName: "app.hillside.demo" } },
-      { ...listing, latestRelease: { ...release, previewOnly: true } },
-      { ...listing, latestRelease: { ...release, trust: { ...release.trust, solanaMobileApproval: "unknown" } } }
-    ] })).mockResolvedValueOnce(Response.json({ items: [] }));
-    await expect(loadListingPreview(packageName, signal)).resolves.toEqual({ kind: "missing" });
-  });
-
-  it("distinguishes an unavailable service from an empty search", async () => {
-    lookup.mockResolvedValueOnce(Response.json({ items: [] })).mockResolvedValueOnce(new Response(null, { status: 503 }));
+  it.each([
+    { ...checked, packageName: "app.hillside.demo" },
+    { ...checked, count: -1 },
+    { ...checked, store: { status: "visible", versionCode: 40 } }
+  ])("rejects an incorrect response for the requested package", async (body) => {
+    lookup.mockResolvedValueOnce(Response.json(body));
     await expect(loadListingPreview(packageName, signal)).resolves.toEqual({ kind: "unavailable" });
+  });
+
+  it("returns unavailable on service failure or an aborted request", async () => {
+    lookup.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await expect(loadListingPreview(packageName, signal)).resolves.toEqual({ kind: "unavailable" });
+    lookup.mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
+    await expect(loadListingPreview(packageName, AbortSignal.abort())).resolves.toEqual({ kind: "unavailable" });
   });
 
   it("rejects malformed package names before any request", async () => {

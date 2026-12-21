@@ -32,11 +32,12 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)("app requests (PostgreSQL)", () 
     expect(response.status).toBe(200);
     return (await response.json() as { items: unknown[] }).items;
   };
+  const iconUrl = "https://solanaappstore.com/a/" + "a".repeat(64) + ".png";
   const app = {
     androidPackage: packageName, status: "active", removedAt: null,
-    lastRelease: { displayName: "Hillside - Launcher", publisherDetails: { name: "KLKR Studio" }, icon: { uri: "never returned" } }
+    lastRelease: { displayName: "Hillside - Launcher", publisherDetails: { name: "KLKR Studio" }, icon: { uri: iconUrl } }
   };
-  const item = { packageName, name: "Hillside - Launcher", publisher: "KLKR Studio", count: 0 };
+  const item = { packageName, name: "Hillside - Launcher", publisher: "KLKR Studio", iconUrl, count: 0 };
   const available = [{ latestRelease: { packageName, previewOnly: false } }];
   const fetchTracker = vi.fn((url: string) => {
     if (url.endsWith("?package=" + packageName)) return Promise.resolve(Response.json({ app }));

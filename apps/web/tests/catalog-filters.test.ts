@@ -1,4 +1,7 @@
 import type { CatalogAppDto } from "@hub/api-client";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CatalogCard } from "../app/catalog/CatalogCard";
 import { CATALOG_CATEGORIES } from "@hub/api-client";
 import { describe, expect, it } from "vitest";
 import { discoveryThemes, filterCatalogApps } from "../app/catalog/catalog-filters";
@@ -10,6 +13,11 @@ const strategy = app("strategy", "games", ["strategy"], "2026-08-08T00:00:00.000
 const wallet = app("wallet", "wallets", [], "2026-08-07T00:00:00.000Z");
 
 describe("web catalogue filters", () => {
+  it("finds an installable app by its package before offering requests", () => {
+    const app = toCatalogListing(puzzle);
+    expect(filterCatalogApps([app], { query: "com.example.Puzzle", genre: "all", category: "all", sort: "recent" })).toEqual([app]);
+  });
+
   it("combines a shareable category and game genre", () => {
     expect(filterCatalogApps([wallet, strategy, puzzle], {
       category: "games",
@@ -71,6 +79,9 @@ describe("web catalogue filters", () => {
     };
     expect(toCatalogListing(puzzle)).toMatchObject({ coverUrl: null, checked: false });
     expect(toCatalogListing(approved)).toMatchObject({ coverUrl: approved.bannerUrl, checked: true });
+    const render = (source: CatalogAppDto) => renderToStaticMarkup(createElement(CatalogCard, { app: toCatalogListing(source), index: 0 }));
+    expect(render(approved)).not.toContain("APK checked by Dapport");
+    expect(render(puzzle)).toContain("Checks incomplete");
   });
 });
 

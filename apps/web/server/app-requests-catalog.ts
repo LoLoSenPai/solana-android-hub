@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { storeIcon } from "../app/catalog/store-icon";
 import { OfficialSolanaMobileApprovalProvider } from "./solana-mobile-approval-provider";
 
 const tracker = "https://seekertracker.com/api/dappstore";
-const official = new OfficialSolanaMobileApprovalProvider();
+export const official = new OfficialSolanaMobileApprovalProvider();
 export const packageNameSchema = z.string().max(255).regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/);
 const label = z.string().trim().min(1).max(255).regex(/^[^\p{Cc}]+$/u);
 const listing = z.object({
@@ -11,14 +12,26 @@ const listing = z.object({
   removedAt: z.null(),
   lastRelease: z.object({
     displayName: label,
+    icon: z.object({ uri: z.string() }).nullish().catch(null),
+    androidDetails: z.object({ version: label, versionCode: z.int().positive() }).nullish().catch(null),
     publisherDetails: z.object({ name: label.catch("") }).nullish()
   })
 }).transform(({ androidPackage, lastRelease }) => ({
   packageName: androidPackage,
   name: lastRelease.displayName,
-  publisher: lastRelease.publisherDetails?.name || null
+  publisher: lastRelease.publisherDetails?.name || null,
+  iconUrl: storeIcon(lastRelease.icon?.uri),
+  versionName: lastRelease.androidDetails?.version,
+  versionCode: lastRelease.androidDetails?.versionCode.toString()
 }));
-export type RequestCandidate = z.infer<typeof listing>;
+export type RequestCandidate = {
+  packageName: string;
+  name: string;
+  publisher: string | null;
+  iconUrl?: string | undefined;
+  versionName?: string | undefined;
+  versionCode?: string | undefined;
+};
 
 const feed = z.object({
   data: z.object({ explore: z.object({ units: z.object({

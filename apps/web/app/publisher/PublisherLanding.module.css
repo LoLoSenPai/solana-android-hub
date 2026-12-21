@@ -141,6 +141,7 @@
 
 .lookup > div {
   display: flex;
+  gap: 6px;
   padding: 4px;
   border: 1px solid #49627c;
   border-radius: 12px;
@@ -159,7 +160,16 @@
 }
 
 .lookup input::placeholder { color: #a4b7ca; }
-.lookup input:focus-visible { outline: 2px solid var(--publisher-accent); }
+.lookup input:focus { outline: none; }
+.lookup > div:focus-within {
+  border-color: var(--publisher-accent);
+  box-shadow: 0 0 0 3px #a4e7fc1a;
+}
+.hint {
+  margin: -6px 0 0;
+  font-size: .88rem;
+  color: #b7c8db;
+}
 
 .lookup button,
 .result a {
@@ -182,14 +192,15 @@
 }
 
 .lookup button:hover { background: #2a4960; }
+.lookup button svg, .result a svg { width: 16px; height: 16px; }
 
 .result {
   display: grid;
   align-content: center;
   justify-items: start;
-  gap: 18px;
-  min-height: 192px;
-  padding: clamp(18px, 3vw, 34px);
+  gap: 14px;
+  min-height: 245px;
+  padding: clamp(16px, 2vw, 25px);
   border: 1px solid #3b5368;
   border-radius: 14px;
   background: linear-gradient(120deg, #162e40, #111e30);
@@ -216,19 +227,33 @@
 .previewIdentity {
   display: flex;
   align-items: center;
-  gap: 15px;
+  min-width: 0;
+  gap: 14px;
 }
 
-.previewIdentity > span {
-  display: grid;
-  flex: 0 0 56px;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 14px;
-  background: #b6ecfb;
-  color: #102838;
-  font-size: 28px;
-  font-weight: 740;
+.stores {
+  width: 100%;
+  margin: 0;
+  font-size: .9rem;
+}
+.stores > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  border-top: 1px solid #ffffff1a;
+}
+.stores > div:last-child { border-bottom: 1px solid #ffffff1a; }
+.stores dt { display: flex; align-items: center; gap: 8px; }
+.stores dt svg { width: 18px; height: 18px; color: #96a9c1; flex: none; }
+.stores dt svg[data-active=true] { color: #71e2c6; }
+.stores dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #c1d9e8;
+  max-width: 52%;
 }
 
 .previewIdentity h2 {
@@ -238,7 +263,7 @@
   letter-spacing: -.03em;
 }
 
-.previewIdentity small { color: #a4b7ca; }
+.previewIdentity p { margin-top: 3px; color: #b2c7d9; }
 
 .art {
   position: relative;

@@ -68,7 +68,13 @@ async function savedRequests(available: Set<string>, query: string) {
 export async function listAppRequests(query: string) {
   const search = query.toLowerCase();
   const available = await availablePackages();
-  if (!search) return savedRequests(available, "");
+  if (!search) {
+    const saved = await savedRequests(available, "");
+    if (!saved.length) return saved;
+    const candidates = await requestCandidates().catch(() => []);
+    const icons = new Map(candidates.map((app) => [app.packageName, app.iconUrl]));
+    return saved.map((app) => ({ ...app, iconUrl: icons.get(app.packageName) }));
+  }
   const candidates = await requestCandidates().catch(() => null);
   if (!candidates) {
     const saved = await savedRequests(available, search);
@@ -82,7 +88,8 @@ export async function listAppRequests(query: string) {
     if (name === search || app.packageName.toLowerCase() === search) return 0;
     return name.startsWith(search) ? 1 : 2;
   };
-  return results.map((app) => ({ ...app, count: counts.get(app.packageName) ?? 0 }))
+  return results.map(({ name, publisher, packageName, iconUrl }) =>
+    ({ name, publisher, packageName, iconUrl, count: counts.get(packageName) ?? 0 }))
     .sort((a, b) => rank(a) - rank(b) || b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit);
 }
 

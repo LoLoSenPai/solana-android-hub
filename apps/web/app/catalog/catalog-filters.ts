@@ -3,7 +3,8 @@ import { categoryLabel, genreLabel } from "../components/catalog-config";
 
 export type CatalogSortMode = "recent" | "name";
 
-type SearchableApp = Pick<CatalogAppDto, "name" | "shortDescription" | "description" | "publisher" | "category" | "genres" | "releaseUpdatedAt" | "slug">;
+type SearchableApp = Pick<CatalogAppDto, "name" | "shortDescription" | "description" | "publisher" | "category" | "genres" | "releaseUpdatedAt" | "slug">
+  & { packageName?: string };
 
 function normalize(value: string) {
   return value.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase();
@@ -19,7 +20,7 @@ export function filterCatalogApps<T extends SearchableApp>(apps: readonly T[], i
   return apps
     .filter((app) => input.category === "all" || app.category === input.category)
     .filter((app) => input.genre === "all" || app.genres.includes(input.genre))
-    .filter((app) => !normalizedQuery || [app.name, app.shortDescription, app.description,
+    .filter((app) => !normalizedQuery || [app.name, app.packageName, app.shortDescription, app.description,
       app.publisher?.displayName, app.publisher?.slug, categoryLabel(app.category), ...app.genres.map(genreLabel)]
       .filter((value): value is string => Boolean(value))
       .some((value) => normalize(value).includes(normalizedQuery)))

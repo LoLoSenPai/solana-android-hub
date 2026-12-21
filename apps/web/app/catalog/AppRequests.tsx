@@ -1,8 +1,12 @@
 "use client";
 
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
+import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
+import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { StoreIcon } from "../components/StoreIcon";
 import { appHref } from "./catalog-links";
 import type { CatalogListing } from "./catalog-listings";
 import {
@@ -110,30 +114,44 @@ function Candidates({ query, requests, apps }: RequestsProps & { query: string }
   }}>Try again</button></p>;
   if (!items) return <p role="status">Looking up apps…</p>;
   const candidates = items.filter(item => !apps.some(app => app.packageName === item.packageName));
-  if (!candidates.length) return <p role="status">{query ? "No apps open for requests match this search." : "No requests yet."}</p>;
+  if (!candidates.length) return <p role="status">{query ? "No matches found. Try another app name or Android package." : "No requests yet. Search for a missing app to request it."}</p>;
 
   return (
-    <ul className={styles.list}>
+    <>
+    <div className={styles.sectionTitle}>
+      <h3>{query ? "Not on Dapport yet" : "Most requested apps"}</h3>
+      <p>Request an app to show the publisher you’re interested. We’ll show you here when it’s available.</p>
+    </div>
+    <ul className={styles.cards}>
       {candidates.map(app => {
         const requested = requests.saved?.items.some(item => item.packageName === app.packageName) ?? false;
         const count = requests.counts.get(app.packageName) ?? app.count;
         return (
-          <li key={app.packageName}>
-            <div className={styles.identity}>
-              <strong>{app.name}</strong>
-              <span>{app.publisher && `${app.publisher} · `}{app.packageName}</span>
-              <Link href={`/publisher?package=${encodeURIComponent(app.packageName)}`}>I publish this app</Link>
+          <li key={app.packageName} className={styles.card}>
+            <div className={styles.identity} title={app.packageName}>
+              <StoreIcon url={app.iconUrl} name={app.name} />
+              <div>
+                <strong>{app.name}</strong>
+                <span>{app.publisher || app.packageName}</span>
+              </div>
             </div>
-            <span>{count} {count === 1 ? "request" : "requests"}</span>
-            <button type="button" className={styles.request} aria-pressed={requested} disabled={!!requests.pending}
-              aria-label={`${requested ? "Remove request for" : "Request"} ${app.name}`}
-              onClick={() => void requests.toggle(app, !requested)}>
-              {requests.pending === app.packageName ? "Saving…" : requested ? "Remove request" : "Request"}
-            </button>
+            <div className={styles.actions}>
+              <button type="button" className={styles.request} aria-pressed={requested} disabled={!!requests.pending}
+                aria-label={`${requested ? "Remove request for" : "Request"} ${app.name}`}
+                onClick={() => void requests.toggle(app, !requested)}>
+                {requested ? <Check weight="bold" aria-hidden="true" /> : <Plus weight="bold" aria-hidden="true" />}
+                {requests.pending === app.packageName ? "Saving…" : requested ? "Requested" : "Request"}
+                {count > 0 && <span>{count.toLocaleString("en-US")}</span>}
+              </button>
+              <Link href={`/publisher?package=${encodeURIComponent(app.packageName)}`} aria-label={`I publish ${app.name}`}>
+                I publish this app <ArrowUpRight aria-hidden="true" />
+              </Link>
+            </div>
           </li>
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -142,17 +160,14 @@ export function AppRequests({ query, requests, apps }: RequestsProps & { query: 
   const { saved, pending, notice } = requests;
   const visible = Boolean(query) || open;
   return (
-    <section className={styles.requests} aria-label="App requests">
-      {query ? <h3>Request an app</h3> : (
+    <section className={styles.requests} data-search={!!query} aria-label="App requests">
+      {!query && (
         <button type="button" className={styles.toggle} aria-expanded={open} aria-controls="requests-list" onClick={() => setOpen(!open)}>
           Most requested <CaretDown size={16} aria-hidden="true" />
         </button>
       )}
       <div id="requests-list" hidden={!visible}>
-        {visible && <>
-          <p>These apps aren’t on Dapport yet. Request one to show interest and see when it arrives in this browser. No account or email needed.</p>
-          <Candidates key={query} query={query} requests={requests} apps={apps} />
-        </>}
+        {visible && <Candidates key={query} query={query} requests={requests} apps={apps} />}
       </div>
       {saved && saved.items.length > 0 && (
         <details className={styles.saved}>

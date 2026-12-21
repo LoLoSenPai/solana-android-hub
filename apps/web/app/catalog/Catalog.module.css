@@ -309,11 +309,6 @@
   color: #bac7de;
 }
 
-.storeStatus[data-checked="true"] {
-  background: #15312e;
-  color: #9be4c9;
-}
-
 .arrow {
   display: inline-flex;
   margin-left: auto;

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { storeIcon } from "./store-icon";
 
 export class RequestError extends Error {}
 
@@ -11,6 +12,7 @@ const savedRequests = z.object({
   items: z.array(savedApp)
 });
 const candidate = savedApp.extend({
+  iconUrl: z.unknown().transform(storeIcon).optional(),
   publisher: z.string().nullable(),
   count: z.number().int().nonnegative()
 });
