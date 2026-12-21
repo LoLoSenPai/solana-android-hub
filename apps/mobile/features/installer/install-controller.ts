@@ -8,7 +8,7 @@ export interface AppInstallState {
   installedPackage: InstalledPackageInfo | null;
   installedPermissions: readonly string[] | undefined;
   visibility: PackageVisibility;
-  stage: "idle" | "permission" | "downloading" | "cancelling" | "checking" | "submitted" | "error";
+  stage: "idle" | "permission" | "permission-granted" | "downloading" | "cancelling" | "checking" | "submitted" | "error";
   detail: string;
   fraction: number;
   busy: boolean;
@@ -94,7 +94,7 @@ export function createInstallController(packageName: string, deps: InstallDepend
       if (state.stage === "permission") {
         const capability = await deps.getInstallCapability();
         if (version === refreshVersion && capability.canRequestPackageInstalls) {
-          patch({ stage: "idle", detail: "Ready to download." });
+          patch({ stage: "permission-granted", detail: "Permission granted. Tap Continue to start the download." });
         }
       }
     } catch (cause) {

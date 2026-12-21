@@ -1,9 +1,10 @@
 import { HubApiClient, type PublicPublisherProfileDto } from "@hub/api-client";
 import { hubOrigin } from "@/features/catalog/api";
-import { getCatalogChannel } from "@/storage/database";
+import { isPublicRelease, PUBLIC_CATALOG_REQUEST } from "@/features/catalog/public-release";
 
 const client = new HubApiClient(hubOrigin);
 
 export async function loadPublicPublisherProfile(slug: string): Promise<PublicPublisherProfileDto> {
-  return client.getPublicPublisherProfile(slug, { channel: await getCatalogChannel() });
+  const { profile, apps } = await client.getPublicPublisherProfile(slug, PUBLIC_CATALOG_REQUEST);
+  return { profile, apps: apps.filter((app) => isPublicRelease(app.latestRelease)) };
 }

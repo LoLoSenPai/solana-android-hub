@@ -67,6 +67,7 @@ export default function DiscoverScreen() {
       >
         <PortalHero
           onExplore={() => router.push("./catalogue")}
+          onSearch={() => router.navigate({ pathname: "./catalogue", params: { focusSearch: "1" } })}
           onSettings={() => router.push("/settings")}
         />
 
@@ -108,7 +109,7 @@ export default function DiscoverScreen() {
             <View className="items-center rounded-[26px] border border-dashed border-line bg-surface px-7 py-12">
               <HubSymbol name="apps" size={38} color="#95A5B7" />
               <Text className="mt-4 text-lg font-bold text-ink">The catalogue is opening</Text>
-              <Text className="mt-2 text-center leading-5 text-muted">New publisher-approved apps will appear here.</Text>
+              <Text className="mt-2 text-center leading-5 text-muted">Apps appear once their release is confirmed for Seeker and checked by Dapport.</Text>
             </View>
           ) : null}
         </View>
@@ -117,7 +118,7 @@ export default function DiscoverScreen() {
   );
 }
 
-function PortalHero({ onExplore, onSettings }: { onExplore: () => void; onSettings: () => void }) {
+function PortalHero({ onExplore, onSearch, onSettings }: { onExplore: () => void; onSearch: () => void; onSettings: () => void }) {
   return (
     <View className="h-[610px] overflow-hidden bg-canvas">
       <Image
@@ -146,10 +147,16 @@ function PortalHero({ onExplore, onSettings }: { onExplore: () => void; onSettin
           </Pressable>
         </View>
 
-        <View className="mt-14 max-w-[280px]">
-          <View className="self-start rounded-full border border-[#5D6B9A] bg-[#070B18CC] px-3 py-1.5">
-            <Text className="text-[10px] font-bold uppercase tracking-[1.65px] text-[#BCD0FF]">The open Android home</Text>
-          </View>
+        <Pressable
+          accessibilityRole="button"
+          className="mt-4 h-14 flex-row items-center rounded-[22px] border border-[#304763] bg-[#07111FCC] px-4 active:opacity-75"
+          onPress={onSearch}
+        >
+          <HubSymbol name="search" size={22} color="#AEBED2" />
+          <Text className="ml-3 text-base text-[#DCE8F7]">Search apps and games</Text>
+        </Pressable>
+
+        <View className="mt-8 max-w-[280px]">
           <Text className="mt-5 text-[38px] font-bold leading-[41px] tracking-[-1.25px] text-white">Solana apps.{"\n"}Any Android.</Text>
           <Text className="mt-3 max-w-[250px] text-[14px] leading-[20px] text-[#D5E0EF]">Discover games, wallets and apps made for the Solana ecosystem.</Text>
           <Pressable

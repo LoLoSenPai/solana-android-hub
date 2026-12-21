@@ -9,7 +9,7 @@ const history: LocalInstallRecord = {
   releaseId: "release", versionCode: "2", versionName: "2.0", certificateSha256: "cert",
   permissions: ["permission"], installedAt: 123,
 };
-const app = { latestRelease: { packageName: "com.example", versionCode: "2" } } as CatalogAppDto;
+const app = { latestRelease: { packageName: "com.example", versionCode: "2", certificateSha256: "cert" } } as CatalogAppDto;
 const installed = { status: "installed" as const, packageName: "com.example", versionCode: "2", versionName: "2.0", certificateSha256: "cert" };
 
 describe("Android-confirmed library and catalogue status", () => {

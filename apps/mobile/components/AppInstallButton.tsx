@@ -6,7 +6,7 @@ type Installation = ReturnType<typeof useAppInstall>;
 
 export function AppInstallButton({ installation, compact = false }: { installation: Installation; compact?: boolean }) {
   const { action, stage, busy, fraction, visibility } = installation;
-  const opensApp = action === "current" || action === "newer-installed";
+  const opensApp = action === "current" || action === "newer-installed" || action === "different-edition";
   const percent = Math.max(0, Math.min(100, Math.round(fraction * 100)));
   const loading = visibility === "loading";
   const downloading = stage === "downloading";
@@ -16,9 +16,10 @@ export function AppInstallButton({ installation, compact = false }: { installati
       : stage === "submitted" ? "Installing…"
         : loading ? "Checking…"
           : stage === "permission" ? "Allow installs"
-            : opensApp ? "Open"
-              : action === "update" ? "Update"
-                : stage === "error" ? "Try again" : "Install";
+            : stage === "permission-granted" ? "Continue"
+              : opensApp ? "Open"
+                : action === "update" ? "Update"
+                  : stage === "error" ? "Try again" : "Install";
   const disabled = busy || loading;
 
   return (

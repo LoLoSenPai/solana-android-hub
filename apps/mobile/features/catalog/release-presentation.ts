@@ -1,7 +1,3 @@
-import type { CatalogAppDto } from "@hub/api-client";
-
-type ApprovalStatus = CatalogAppDto["latestRelease"]["trust"]["solanaMobileApproval"];
-
 const PERMISSION_NAMES: Readonly<Record<string, string>> = {
   "android.adservices.common.ACCESS_ADSERVICES_AD_ID": "Advertising identifier",
   "android.adservices.common.ACCESS_ADSERVICES_ATTRIBUTION": "Ad measurement",
@@ -22,17 +18,6 @@ const PERMISSION_NAMES: Readonly<Record<string, string>> = {
   "android.permission.WAKE_LOCK": "Keep the device awake",
   "com.google.android.gms.permission.AD_ID": "Advertising identifier"
 };
-
-export function approvalLabel(value: ApprovalStatus): string {
-  if (value === "verified_approved") return "Visible on Solana Mobile";
-  return "Not verified by Solana Mobile";
-}
-
-export function releaseBadgeLabel(previewOnly: boolean, approval: ApprovalStatus): string | null {
-  if (approval === "verified_approved") return "Solana Mobile approved";
-  if (previewOnly) return "Preview release";
-  return null;
-}
 
 export function humanizePermission(permission: string): string {
   const knownName = PERMISSION_NAMES[permission];

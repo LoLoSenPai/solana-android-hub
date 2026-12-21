@@ -14,7 +14,6 @@ interface AppCardProps {
 
 export function AppCard({ app, localStatus = "available", showCategory = true }: AppCardProps) {
   const actionLabel = localStatus === "update" ? "Update" : localStatus === "installed" ? "Installed" : "Install";
-  const preview = app.latestRelease.previewOnly;
 
   return (
     <Link href={{ pathname: "/apps/[slug]", params: { slug: app.slug } }} asChild>
@@ -25,10 +24,7 @@ export function AppCard({ app, localStatus = "available", showCategory = true }:
       >
         <AppArtwork app={app} size={68} radius={20} />
         <View className="ml-4 min-w-0 flex-1">
-          <View className="flex-row items-start justify-between gap-2">
-            <Text className="min-w-0 flex-1 text-[17px] font-bold text-ink" numberOfLines={1}>{app.name}</Text>
-            {preview ? <Text className="text-[11px] font-semibold text-warning">Preview</Text> : null}
-          </View>
+          <Text className="text-[17px] font-bold text-ink" numberOfLines={1}>{app.name}</Text>
           <Text className="mt-1 text-sm leading-5 text-muted" numberOfLines={2}>
             {app.shortDescription ?? "Discover this Solana app"}
           </Text>

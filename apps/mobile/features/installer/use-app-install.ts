@@ -55,7 +55,7 @@ export function useAppInstall(app: CatalogAppDto | null) {
   }, [refresh]);
   return {
     ...state,
-    action: getInstallAction(app?.latestRelease.versionCode ?? "0", state.installedPackage?.versionCode),
+    action: app ? getInstallAction(app.latestRelease, state.installedPackage ?? undefined) : "install" as const,
     refresh,
     install: () => app ? controller.install(app) : Promise.resolve(),
     open: () => app ? controller.open() : Promise.resolve(),

@@ -10,16 +10,19 @@ import { HubSymbol } from "@/components/HubSymbol";
 import { SolanaMobileRating } from "@/components/SolanaMobileRating";
 import { categoryDefinition } from "@/features/catalog/discovery";
 import { loadCatalogApp } from "@/features/catalog/api";
-import { approvalLabel, humanizePermission, permissionSummary, releaseBadgeLabel } from "@/features/catalog/release-presentation";
+import { appSlugFromRoute } from "@/features/catalog/app-route";
+import { humanizePermission, permissionSummary } from "@/features/catalog/release-presentation";
 import { useAppInstall } from "@/features/installer/use-app-install";
 
 export default function AppDetailScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { width: viewportWidth } = useWindowDimensions();
-  const { slug } = useLocalSearchParams<{ slug: string }>();
+  const { slug: slugParam } = useLocalSearchParams<{ slug: string | string[] }>();
+  const slug = appSlugFromRoute(slugParam);
   const scrollY = useRef(new Animated.Value(0)).current;
-  const [app, setApp] = useState<CatalogAppDto | null>(null);
+  const [loadedApp, setApp] = useState<CatalogAppDto | null>(null);
+  const app = loadedApp?.slug === slug ? loadedApp : null;
   const [error, setError] = useState<string | null>(null);
   const [permissionsExpanded, setPermissionsExpanded] = useState(false);
   const [technicalNamesExpanded, setTechnicalNamesExpanded] = useState(false);
@@ -37,18 +40,18 @@ export default function AppDetailScreen() {
     void loadCatalogApp(slug).then((value) => {
       if (!active) return;
       if (!value) {
-        setError("App is no longer eligible");
+        setError("There is no confirmed release in the Dapport catalogue.");
         return;
       }
       setApp(value);
-    }).catch((cause: unknown) => {
+    }).catch(() => {
       if (!active) return;
-      setError(cause instanceof Error ? cause.message : "App unavailable");
+      setError("Please check your connection and try again.");
     });
     return () => { active = false; };
   }, [slug]);
 
-  if (!app && !error) {
+  if (slug && !app && !error) {
     return (
       <SafeAreaView className="flex-1 bg-canvas p-5">
         <Pressable accessibilityLabel="Go back" className="h-12 w-12 items-center justify-center rounded-2xl border border-line bg-surface" onPress={goBack}>
@@ -68,7 +71,7 @@ export default function AppDetailScreen() {
         <View className="mt-16 items-center rounded-[26px] border border-warning bg-surface p-8">
           <HubSymbol name="error" size={38} color="#FFC857" />
           <Text className="mt-4 text-center text-lg font-bold text-ink">App unavailable</Text>
-          <Text className="mt-2 text-center leading-5 text-warning">{error}</Text>
+          <Text className="mt-2 text-center leading-5 text-muted">{slug ? error : "This app link is invalid."}</Text>
         </View>
       </SafeAreaView>
     );
@@ -81,7 +84,6 @@ export default function AppDetailScreen() {
   const addedPermissions = isUpdate && installation.installedPermissions ? release.permissions.filter((permission) => !installedPermissions.includes(permission)) : [];
   const removedPermissions = isUpdate && installation.installedPermissions ? installedPermissions.filter((permission) => !release.permissions.includes(permission)) : [];
   const coverArtwork = app.bannerUrl ?? app.featureGraphicUrl ?? app.screenshots[0];
-  const badgeLabel = releaseBadgeLabel(release.previewOnly, release.trust.solanaMobileApproval);
   const publisherLinks = [
     { label: "Website", url: app.publisherLinks.website, icon: "public" as const },
     { label: "X", url: app.publisherLinks.x, icon: "alternate_email" as const },
@@ -202,10 +204,17 @@ export default function AppDetailScreen() {
               </Text>
             </View>
           ) : null}
+          {installAction === "different-edition" || installAction === "newer-installed" ? (
+            <Text className="mt-3 text-sm leading-5 text-muted">
+              {installAction === "different-edition"
+                ? "No update is available for the edition installed on this device."
+                : "Your installed version is newer than the latest release available on Dapport."}
+            </Text>
+          ) : null}
 
           {app.screenshots.length > 0 ? (
             <>
-              <SectionTitle title="Preview" />
+              <SectionTitle title="Screenshots" />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="pr-5">
                 {app.screenshots.map((screenshot, index) => (
                   <Image
@@ -308,21 +317,9 @@ export default function AppDetailScreen() {
             <View className="overflow-hidden rounded-[22px] border border-line bg-canvas">
               <EvidenceRow icon="person_check" label="Publisher permission" value="Confirmed" tone="mint" />
               <EvidenceRow icon="fact_check" label="Dapport listing consent" value="Confirmed" tone="mint" />
-              <EvidenceRow
-                icon={release.previewOnly ? "science" : "shield_lock"}
-                label="App file"
-                value={release.previewOnly ? "Preview release" : "Validated release"}
-                tone={release.previewOnly ? "warning" : "mint"}
-              />
-              <EvidenceRow
-                icon="approval"
-                label="Solana Mobile status"
-                value={approvalLabel(release.trust.solanaMobileApproval)}
-                tone={release.trust.solanaMobileApproval === "verified_approved" ? "mint" : "muted"}
-                last
-              />
+              <EvidenceRow icon="shield_lock" label="App file" value="Checked by Dapport" tone="mint" />
+              <EvidenceRow icon="approval" label="Solana Mobile dApp Store" value="Release confirmed for Seeker" tone="mint" last />
             </View>
-            <Text className="mt-3 text-xs leading-5 text-muted">This status is shown only when the package and version match the release currently visible on Solana Mobile.</Text>
           </DisclosureSection>
 
           <SectionTitle title="Details" />
@@ -351,7 +348,6 @@ export default function AppDetailScreen() {
       <CollapsingDetailHero
         app={app}
         artwork={coverArtwork}
-        badgeLabel={badgeLabel}
         blurredArtworkOpacity={blurredHeroOpacity}
         categoryIcon={category.icon}
         categoryTone={category.accent}
@@ -395,20 +391,9 @@ export default function AppDetailScreen() {
   );
 }
 
-function ReleaseBadge({ statusLabel }: { statusLabel: string | null }) {
-  if (!statusLabel) return null;
-  const preview = statusLabel === "Preview release";
-  return (
-    <View className={preview ? "rounded-full bg-warning px-3 py-1.5" : "rounded-full bg-canvas px-3 py-1.5"}>
-      <Text className={preview ? "text-xs font-bold text-canvas" : "text-xs font-bold text-ink"}>{statusLabel}</Text>
-    </View>
-  );
-}
-
 function CollapsingDetailHero({
   app,
   artwork,
-  badgeLabel,
   blurredArtworkOpacity,
   categoryIcon,
   categoryTone,
@@ -424,7 +409,6 @@ function CollapsingDetailHero({
 }: {
   app: CatalogAppDto;
   artwork: string | undefined;
-  badgeLabel: string | null;
   blurredArtworkOpacity: Animated.AnimatedInterpolation<number>;
   categoryIcon: Parameters<typeof HubSymbol>[0]["name"];
   categoryTone: string;
@@ -472,7 +456,9 @@ function CollapsingDetailHero({
       />
 
       <Animated.View pointerEvents="none" style={{ bottom: 14, opacity: expandedBadgeOpacity, position: "absolute", right: 16 }}>
-        <ReleaseBadge statusLabel={badgeLabel} />
+        <View className="rounded-full bg-canvas px-3 py-1.5">
+          <Text className="text-xs font-bold text-ink">Confirmed for Seeker</Text>
+        </View>
       </Animated.View>
 
       <View className="flex-row items-center px-4" style={{ height: 64, marginTop: safeTop + 8 }}>

@@ -2,6 +2,8 @@ import type { CatalogAppDto } from "@hub/api-client";
 import { describe, expect, it } from "vitest";
 import { CATEGORY_DEFINITIONS, filterAndSortApps, localStatusForApp } from "./discovery";
 import type { LocalInstallRecord } from "@/storage/database";
+import { getLibraryRelease } from "./library-release";
+import { isPublicRelease } from "./public-release";
 
 const installed: LocalInstallRecord = {
   packageName: "com.example.game",
@@ -11,7 +13,7 @@ const installed: LocalInstallRecord = {
   releaseId: "release-v1",
   versionCode: "1",
   versionName: "1.0.0",
-  certificateSha256: "a".repeat(64),
+  certificateSha256: "b".repeat(64),
   permissions: [],
   installedAt: 1
 };
@@ -116,6 +118,44 @@ describe("mobile catalogue discovery", () => {
 
   it("does not expose a vague More category in discovery", () => {
     expect(CATEGORY_DEFINITIONS.some((category) => category.id === "other")).toBe(false);
+  });
+
+  it("uses the same label for Content & streaming as the website", () => {
+    expect(CATEGORY_DEFINITIONS.find((category) => category.id === "content-streaming")?.label).toBe("Content & streaming");
+  });
+});
+
+describe("public releases and the library", () => {
+  it("requires both checks and excludes previews even when the status is approved", () => {
+    const release = game.latestRelease;
+    expect(isPublicRelease(release)).toBe(true);
+    expect(isPublicRelease({ ...release, previewOnly: true })).toBe(false);
+    expect(isPublicRelease({ ...release, trust: { ...release.trust, releaseAuthenticity: "development_preview" } })).toBe(false);
+    expect(isPublicRelease({ ...release, trust: { ...release.trust, solanaMobileApproval: "unknown" } })).toBe(false);
+  });
+
+  it("distinguishes a missing release from an unsuccessful update check", () => {
+    expect(getLibraryRelease(installed, "unavailable", game)).toEqual({ status: "unavailable" });
+    expect(getLibraryRelease(installed, "ready")).toEqual({ status: "no-release" });
+    expect(getLibraryRelease(installed, "ready", game)).toEqual({ status: "update", release: game.latestRelease });
+  });
+
+  it("handles a newer release on Seeker while the library still offers an older checked release", () => {
+    const listing = {
+      ...game,
+      solanaMobileStore: {
+        status: "visible", versionCode: "3", checkedAt: "2026-08-08T00:00:00.000Z",
+        sourceReference: "https://dappstore.solanamobile.com/graphql#explore"
+      }
+    } satisfies CatalogAppDto;
+    expect(getLibraryRelease(installed, "ready", listing)).toEqual({ status: "update", release: game.latestRelease });
+    expect(getLibraryRelease({ ...installed, versionCode: "2" }, "ready", listing)).toEqual({ status: "newer-on-seeker" });
+    expect(getLibraryRelease({ ...installed, versionCode: "3" }, "ready", listing)).toEqual({ status: "newer-installed" });
+  });
+
+  it("distinguishes a different app or signer from an available update", () => {
+    expect(getLibraryRelease({ ...installed, packageName: "com.example.other" }, "ready", game)).toEqual({ status: "different-edition" });
+    expect(getLibraryRelease({ ...installed, certificateSha256: "a".repeat(64) }, "ready", game)).toEqual({ status: "different-edition" });
   });
 });
 

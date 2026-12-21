@@ -1,6 +1,4 @@
 import * as SQLite from "expo-sqlite";
-import type { CatalogChannel } from "@hub/api-client";
-import { normalizeCatalogChannel } from "@/features/catalog/channel";
 
 const databasePromise = SQLite.openDatabaseAsync("solana-android-hub.db");
 
@@ -16,8 +14,6 @@ export interface LocalInstallRecord {
   permissions: readonly string[];
   installedAt: number;
 }
-
-export type { CatalogChannel } from "@hub/api-client";
 
 export interface HubUpdateCache {
   checkedAt: number;
@@ -54,22 +50,6 @@ export async function initializeLocalDatabase(): Promise<void> {
   `);
 }
 
-export async function getCatalogChannel(): Promise<CatalogChannel> {
-  const database = await databasePromise;
-  await initializeLocalDatabase();
-  const row = await database.getFirstAsync<{ value: string }>("SELECT value FROM settings WHERE key = 'catalog_channel'");
-  return normalizeCatalogChannel(row?.value);
-}
-
-export async function setCatalogChannel(channel: CatalogChannel): Promise<void> {
-  const database = await databasePromise;
-  await initializeLocalDatabase();
-  await database.runAsync(
-    "INSERT INTO settings (key, value) VALUES ('catalog_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-    channel
-  );
-}
-
 export async function getHubUpdateCache(): Promise<HubUpdateCache | null> {
   const value = await getSetting("hub_update_cache");
   if (!value) return null;
@@ -84,6 +64,27 @@ export async function getHubUpdateCache(): Promise<HubUpdateCache | null> {
 
 export async function setHubUpdateCache(cache: HubUpdateCache): Promise<void> {
   await setSetting("hub_update_cache", JSON.stringify(cache));
+}
+
+// A local, resettable identifier scoped to requests. Never use a hardware ID or wallet.
+export async function requestVisitorId(): Promise<string> {
+  const db = await databasePromise;
+  await db.runAsync(`insert or ignore into settings (key, value) values ('request_visitor',
+    lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)),2)
+    || '-8' || substr(hex(randomblob(2)),2) || '-' || hex(randomblob(6))))`);
+  const id = await getSetting("request_visitor");
+  if (!id) throw new Error("Request preferences unavailable");
+  return id;
+}
+
+export async function listRequests(): Promise<string[]> {
+  const raw = await getSetting("requested_packages");
+  const list: unknown = raw ? JSON.parse(raw) : [];
+  return Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
+}
+
+export function saveRequests(names: string[]) {
+  return setSetting("requested_packages", JSON.stringify(names));
 }
 
 export async function saveInstalledApp(record: LocalInstallRecord): Promise<void> {

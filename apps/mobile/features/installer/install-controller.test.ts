@@ -101,7 +101,10 @@ describe("shared install controller", () => {
     expect(deps.prepareInstall).not.toHaveBeenCalled();
     vi.mocked(deps.getInstallCapability).mockResolvedValue({ supported: true, canRequestPackageInstalls: true, requiresUnknownSourcesSettings: false });
     await controller.refresh();
-    expect(controller.getSnapshot().stage).toBe("idle");
+    expect(controller.getSnapshot().stage).toBe("permission-granted");
+    expect(deps.prepareInstall).not.toHaveBeenCalled();
+    await controller.install(app);
+    expect(deps.prepareInstall).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a download running when a screen unsubscribes", async () => {

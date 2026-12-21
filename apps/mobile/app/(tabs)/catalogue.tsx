@@ -1,10 +1,11 @@
 import type { CatalogAppDto } from "@hub/api-client";
-import { type Href, useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import HUB_ICON from "../../assets/icon.png";
 import { AppCard } from "@/components/AppCard";
+import { AppRequests } from "@/components/AppRequests";
 import { CategoryTile } from "@/components/category-tile";
 import { HubSymbol } from "@/components/HubSymbol";
 import {
@@ -20,6 +21,8 @@ const VISIBLE_CATEGORIES = CATEGORY_DEFINITIONS.filter((category) => category.id
 
 export default function CatalogueScreen() {
   const router = useRouter();
+  const { focusSearch } = useLocalSearchParams<{ focusSearch?: string }>();
+  const searchInput = useRef<TextInput>(null);
   const [apps, setApps] = useState<readonly CatalogAppDto[]>([]);
   const { installedApps, refresh: refreshInstalledApps } = useInstalledApps();
   const [query, setQuery] = useState("");
@@ -42,6 +45,14 @@ export default function CatalogueScreen() {
   }, []);
 
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  useFocusEffect(useCallback(() => {
+    if (focusSearch !== "1") return;
+    const frame = requestAnimationFrame(() => {
+      searchInput.current?.focus();
+      router.setParams({ focusSearch: undefined });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusSearch, router]));
 
   const installedByPackage = useMemo(
     () => new Map(installedApps.map((app) => [app.packageName, app])),
@@ -70,13 +81,10 @@ export default function CatalogueScreen() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { void refresh(true); void refreshInstalledApps(); }} tintColor="#77A7FF" />}
       >
-        <View className="mb-7 mt-3 flex-row items-center justify-between">
+        <View className="mb-4 mt-3 flex-row items-center justify-between">
           <View className="flex-row items-center">
             <Image source={HUB_ICON} style={{ width: 42, height: 42, borderRadius: 14 }} />
-            <View className="ml-3">
-              <Text className="text-xs font-semibold uppercase tracking-[2px] text-mint">Browse everything</Text>
-              <Text className="text-lg font-bold text-ink">Catalogue</Text>
-            </View>
+            <Text className="ml-3 text-2xl font-bold text-ink">Catalogue</Text>
           </View>
           <Pressable
             accessibilityRole="button"
@@ -88,17 +96,13 @@ export default function CatalogueScreen() {
           </Pressable>
         </View>
 
-        <Text className="text-[36px] font-bold leading-[40px] tracking-[-1px] text-ink">Find your next app.</Text>
-        <Text className="mt-3 max-w-[350px] text-base leading-6 text-muted">
-          Search the whole catalogue or jump straight into a category.
-        </Text>
-
-        <View className="mt-6 flex-row items-center rounded-[22px] border border-line bg-surface px-4 py-1">
+        <View className="flex-row items-center rounded-[22px] border border-line bg-surface px-4">
           <HubSymbol name="search" size={22} color="#95A5B7" />
           <TextInput
+            ref={searchInput}
             accessibilityLabel="Search the app catalogue"
             className="ml-3 h-14 flex-1 text-base text-ink"
-            placeholder="Search apps, games or use cases"
+            placeholder="Search apps and games"
             placeholderTextColor="#718399"
             selectionColor="#77A7FF"
             value={query}
@@ -106,7 +110,7 @@ export default function CatalogueScreen() {
             returnKeyType="search"
           />
           {query ? (
-            <Pressable accessibilityLabel="Clear search" className="p-2" onPress={() => setQuery("")}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" className="h-11 w-11 items-center justify-center" onPress={() => setQuery("")}>
               <HubSymbol name="close" size={20} color="#95A5B7" />
             </Pressable>
           ) : null}
@@ -119,11 +123,10 @@ export default function CatalogueScreen() {
           </View>
         ) : null}
 
-        {!query ? (
+        {!query.trim() ? (
           <>
-            <View className="mb-4 mt-9 flex-row items-end justify-between">
+            <View className="mb-4 mt-7">
               <Text className="text-[25px] font-bold tracking-[-0.5px] text-ink">Categories</Text>
-              <Text className="text-sm text-muted">{VISIBLE_CATEGORIES.length} ways to explore</Text>
             </View>
             <View className="flex-row flex-wrap justify-between">
               {VISIBLE_CATEGORIES.map((category) => (
@@ -166,6 +169,7 @@ export default function CatalogueScreen() {
             <Text className="mt-2 text-center leading-5 text-muted">Try another name or browse a category.</Text>
           </View>
         ) : null}
+        {!loading && !error && (!query.trim() || !results.length) && <AppRequests query={query} apps={apps} installed={installedByPackage} />}
       </ScrollView>
     </SafeAreaView>
   );

@@ -1,14 +1,15 @@
 import { HubApiClient, type CatalogAppDto } from "@hub/api-client";
 import Constants from "expo-constants";
-import { getCatalogChannel, type CatalogChannel } from "@/storage/database";
+import { isPublicRelease, PUBLIC_CATALOG_REQUEST } from "./public-release";
 
 const origin = readStringProperty(process.env, "EXPO_PUBLIC_HUB_ORIGIN")
   ?? readConfiguredOrigin(Constants)
   ?? "http://10.0.2.2:3000";
 const client = new HubApiClient(origin);
 
-export async function loadCatalog(channel?: CatalogChannel): Promise<readonly CatalogAppDto[]> {
-  return (await client.getCatalog({ channel: channel ?? await getCatalogChannel() })).items;
+export async function loadCatalog(): Promise<readonly CatalogAppDto[]> {
+  const { items } = await client.getCatalog(PUBLIC_CATALOG_REQUEST);
+  return items.filter((app) => isPublicRelease(app.latestRelease));
 }
 
 export async function loadCatalogApp(slug: string): Promise<CatalogAppDto | undefined> {

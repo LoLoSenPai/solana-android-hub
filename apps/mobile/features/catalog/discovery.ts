@@ -1,6 +1,7 @@
 import type { CatalogAppDto, GameGenre } from "@hub/api-client";
 import type { AndroidSymbol } from "expo-symbols";
 import type { LocalInstallRecord } from "@/storage/database";
+import { getInstallAction } from "./install-action";
 
 export type CatalogCategory = CatalogAppDto["category"];
 export type BrowseCategory = CatalogCategory | "all";
@@ -28,7 +29,7 @@ export const CATEGORY_DEFINITIONS: readonly CategoryDefinition[] = [
   { id: "ai-agents", label: "AI & agents", description: "Autonomous experiences", icon: "smart_toy", accent: "#80D8FF" },
   { id: "privacy-security", label: "Privacy & security", description: "Safer onchain tools", icon: "shield_lock", accent: "#9EE37D" },
   { id: "nfts", label: "NFTs", description: "Create and collect", icon: "token", accent: "#F7A8FF" },
-  { id: "content-streaming", label: "Content", description: "Watch, listen, publish", icon: "play_circle", accent: "#FF9F80" },
+  { id: "content-streaming", label: "Content & streaming", description: "Watch, listen, publish", icon: "play_circle", accent: "#FF9F80" },
   { id: "productivity", label: "Productivity", description: "Tools that get work done", icon: "home_repair_service", accent: "#8FD3FF" },
   { id: "lifestyle", label: "Lifestyle", description: "Everyday onchain apps", icon: "explore", accent: "#FFD580" }
 ];
@@ -52,7 +53,7 @@ export function localStatusForApp(
 ): AppLocalStatus {
   const installed = installedByPackage.get(app.latestRelease.packageName);
   if (!installed) return "available";
-  return BigInt(app.latestRelease.versionCode) > BigInt(installed.versionCode) ? "update" : "installed";
+  return getInstallAction(app.latestRelease, installed) === "update" ? "update" : "installed";
 }
 
 export function filterAndSortApps(input: {
