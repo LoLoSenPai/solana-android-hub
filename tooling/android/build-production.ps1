@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-  [string]$VersionName = "0.6.0",
-  [int]$VersionCode = 17,
+  [string]$VersionName = "0.6.1",
+  [int]$VersionCode = 18,
   [string]$ShortWorkspace = "C:\hubb03",
   [switch]$ReuseAndroidProject
 )
