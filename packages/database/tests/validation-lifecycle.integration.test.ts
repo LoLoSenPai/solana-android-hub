@@ -193,11 +193,13 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
 
       await second();
       const automaticallyPublished = scenario === "active grant";
-      expect(await releaseState(f.releaseId)).toMatchObject({
+      const state = await releaseState(f.releaseId);
+      expect(state).toMatchObject({
         validation_status: "server_binary_valid",
-        publication_status: automaticallyPublished ? "published" : "unpublished",
-        published_at: automaticallyPublished ? expect.any(Date) : null
+        publication_status: automaticallyPublished ? "published" : "unpublished"
       });
+      if (automaticallyPublished) expect(state?.published_at).toBeInstanceOf(Date);
+      else expect(state?.published_at).toBeNull();
       const [consent] = await sql`select message, signature, release_policy, status from hub.distribution_consents where id = ${consentId}`;
       expect(consent).toMatchObject({ message: "QA consent", signature: "QA signature", release_policy: "manual", status: "active" });
 
