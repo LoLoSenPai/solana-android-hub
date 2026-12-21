@@ -5,6 +5,7 @@
     "plugins": [{ "name": "next" }],
     "incremental": true,
     "allowJs": false,
+    "declaration": false,
     "noEmit": true,
     "paths": { "@/*": ["./*"] }
   },

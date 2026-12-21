@@ -26,7 +26,7 @@ Apply `supabase/migrations/20261010112114_add_publisher_profiles.sql` before dep
 
 ## Development
 
-Requirements: Node.js 22.13+, pnpm 10.26.2, JDK 17, and Android SDK 36.
+Requirements include Node.js 22.18+ (24.21.0 in CI), pnpm 10.26.2, JDK 17, Android SDK 37.0 and Build Tools 37.0.0 and 36.0.0.
 
 ```powershell
 corepack enable
