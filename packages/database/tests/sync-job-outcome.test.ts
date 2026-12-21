@@ -39,6 +39,7 @@ describe("durable sync job outcomes", () => {
     expect(calls[0]?.values).toContainEqual({ issues: [] });
     const state = calls[1]!;
     expect(state.text).toContain("last_success_at = now()");
+    expect(state.text).toContain("date_bin(interval '15 minutes'");
     expect(state.text).toContain("consecutive_failures = 0");
     expect(state.values).toContain("123");
   });

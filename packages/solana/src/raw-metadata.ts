@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { rpcRead } from "./helius-reads";
 import {
   getCollectionAuthorityRecordAccountDataSerializer,
   getMetadataAccountDataSerializer,
@@ -133,13 +134,13 @@ export class HeliusFinalizedAccountReader implements FinalizedAccountReader {
   public constructor(private readonly rpc: Rpc<GetAccountInfoApi & GetSlotApi>) {}
 
   public async getAccount(accountAddress: string): Promise<RawAccount | null> {
-    const account = await fetchEncodedAccount(this.rpc, address(accountAddress), { commitment: "finalized" });
+    const account = await rpcRead(() => fetchEncodedAccount(this.rpc, address(accountAddress), { commitment: "finalized" }));
     if (!account.exists) return null;
     return { data: Uint8Array.from(account.data), owner: account.programAddress };
   }
 
   public async getFinalizedSlot(): Promise<bigint> {
-    return this.rpc.getSlot({ commitment: "finalized" }).send();
+    return rpcRead(() => this.rpc.getSlot({ commitment: "finalized" }).send());
   }
 }
 

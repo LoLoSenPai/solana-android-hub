@@ -79,7 +79,10 @@ export class ReleaseRepository {
       `;
       await tx`
         insert into hub.sync_state (app_id, last_finalized_slot, last_success_at, next_sync_at, consecutive_failures)
-        values (${job.appId}, ${finalizedSlot.toString()}, now(), now() + interval '15 minutes', 0)
+        -- Align with the next Vercel cron tick. Adding fifteen minutes to
+        -- completion would skip a tick whenever a sync took a few seconds.
+        values (${job.appId}, ${finalizedSlot.toString()}, now(),
+          date_bin(interval '15 minutes', now(), timestamptz '2000-01-01 00:00:00+00') + interval '15 minutes', 0)
         on conflict (app_id) do update set
           last_finalized_slot = excluded.last_finalized_slot,
           last_success_at = now(), next_sync_at = excluded.next_sync_at, consecutive_failures = 0, updated_at = now()

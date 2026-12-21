@@ -1,5 +1,6 @@
 import type { Asset } from "helius-sdk/types/das";
 import { createHelius, type HeliusClient } from "helius-sdk";
+import { dasRead } from "./helius-reads";
 
 const PAGE_SIZE = 1000;
 
@@ -63,7 +64,7 @@ export class HeliusReleaseDiscovery {
   ): Promise<readonly Asset[]> {
     const output: Asset[] = [];
     for (let page = 1; ; page += 1) {
-      const result = await load(page);
+      const result = await dasRead(() => load(page));
       output.push(...result.items);
       if (result.items.length < PAGE_SIZE || output.length >= result.total) return output;
     }
