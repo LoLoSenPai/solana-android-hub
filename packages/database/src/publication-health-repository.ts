@@ -15,7 +15,7 @@ export class PublicationHealthRepository {
     const issueLimit = 25;
     const rows = await this.sql<{ app: string; code: string; version: string | null; validation_id: string | null }[]>`
       with eligible_apps as (
-        select a.id, a.slug, a.release_policy, dc.verified_at as consented_at
+        select a.id, a.slug, a.package_name, a.release_policy, dc.verified_at as consented_at
         from hub.apps a
         join hub.distribution_consents dc on dc.app_id = a.id
           and dc.environment = ${environment}::hub.app_environment and dc.status = 'active' and dc.superseded_at is null
@@ -24,6 +24,10 @@ export class PublicationHealthRepository {
       ), validation_issues as (
         select a.slug as app, r.version_code::text as version, v.correlation_id as validation_id,
           case
+            when r.quarantined then 'RELEASE_QUARANTINED'
+            when r.validation_status = 'server_binary_valid' then
+              case when a.release_policy = 'automatic' and greatest(a.consented_at, r.discovered_at) < now() - interval '1 hour'
+                and (${environment} <> 'production' or r.confirmed) then 'AUTOMATIC_PUBLICATION_PENDING' end
             when v.status = 'failed' and 'VALIDATOR_DISPATCH_FAILED' = any(v.failure_codes) then
               case when v.observed->>'detail' ~ '^VALIDATOR_DISPATCH_HTTP_[1-5][0-9]{2}$'
                 then v.observed->>'detail' else 'VALIDATOR_DISPATCH_FAILED' end
@@ -34,18 +38,27 @@ export class PublicationHealthRepository {
               then 'VALIDATOR_OVERDUE'
             when v.status = 'running' and coalesce(v.started_at, v.created_at) < now() - interval '45 minutes'
               then 'VALIDATOR_OVERDUE'
-            when a.release_policy = 'automatic' and greatest(a.consented_at, r.discovered_at) < now() - interval '1 hour' then
-              case when r.validation_status = 'server_binary_valid' then 'AUTOMATIC_PUBLICATION_PENDING'
-                when v.correlation_id is null then 'VALIDATOR_NOT_STARTED' end
+            when a.release_policy = 'automatic' and v.correlation_id is null
+              and greatest(a.consented_at, r.discovered_at) < now() - interval '1 hour' then 'VALIDATOR_NOT_STARTED'
           end as code
         from eligible_apps a
         join lateral (
-          select id, validation_status, publication_status, version_code, discovered_at
-          from hub.releases
-          where app_id = a.id and publication_status in ('unpublished', 'published') and quarantine_code is null
-            and validation_status in ('metadata_valid', 'validating_binary', 'server_binary_valid')
-          order by version_code desc, publication_status = 'published' desc, discovered_at desc, id desc limit 1
-        ) r on r.publication_status = 'unpublished'
+          -- A newer upload awaiting Solana must not hide a blocked store-confirmed release.
+          select candidate.*, row_number() over (
+            order by version_code desc, quarantined desc, publication_status = 'published' desc, discovered_at desc, id desc
+          ) as position
+          from (
+            select rel.id, rel.validation_status, rel.publication_status, rel.version_code, rel.discovered_at,
+              rel.validation_status = 'quarantined' or rel.quarantine_code is not null as quarantined,
+              proof.id is not null as confirmed
+            from hub.releases rel
+            left join hub.release_approvals proof on proof.release_id = rel.id and proof.source = 'official_provider'
+              and proof.status = 'verified_approved' and proof.superseded_at is null and not proof.evidence @> '{"retained":true}'
+            where rel.app_id = a.id and rel.publication_status in ('unpublished', 'published')
+              and rel.quarantine_code is distinct from 'listing_revision' and rel.validation_status <> 'discovered'
+          ) candidate
+        ) r on (r.position = 1 and r.quarantined)
+          or (r.publication_status = 'unpublished' and not r.quarantined and (r.position = 1 or r.confirmed))
         left join lateral (
           select id, correlation_id, status, observed, failure_codes, created_at, started_at
           from hub.release_validation_runs
@@ -59,6 +72,39 @@ export class PublicationHealthRepository {
             and (created_at, id) < (v.created_at, v.id)
           order by created_at desc, id desc limit 1
         ) previous on true
+      ), store_checks as (
+        select j.app_id, j.id, j.completed_at, j.created_at,
+          j.result #>> '{officialApproval,status}' as status,
+          j.result #>> '{officialApproval,versionCode}' as version
+        from eligible_apps a join hub.sync_jobs j on j.app_id = a.id
+        where ${environment} = 'production' and j.status in ('succeeded', 'failed') and j.completed_at is not null
+          and j.result #>> '{officialApproval,androidPackage}' = a.package_name
+          and j.result #>> '{officialApproval,sourceReference}' = 'https://dappstore.solanamobile.com/graphql#explore'
+          and j.result #>> '{officialApproval,status}' in ('verified', 'release_not_found', 'not_visible')
+      ), latest_store_check as (
+        select distinct on (app_id) app_id, status, version, completed_at from store_checks
+        order by app_id, completed_at desc, created_at desc, id desc
+      ), store_issues as (
+        select a.slug as app, s.version, null::uuid as validation_id,
+          case
+            when s.status = 'not_visible' and proof.superseded_at <= s.completed_at then 'OFFICIAL_STORE_REMOVAL_CONFIRMED'
+            when s.status = 'release_not_found' and s.version ~ '^[1-9][0-9]*$'
+              and history.prior > coalesce(history.last_change, '-infinity'::timestamptz) then 'OFFICIAL_RELEASE_NOT_FOUND'
+          end as code
+        from latest_store_check s join eligible_apps a on a.id = s.app_id
+        left join lateral (
+          -- Any active proof, including a retained version, rules out a confirmed removal.
+          select p.superseded_at from hub.releases r join hub.release_approvals p on p.release_id = r.id
+          where r.app_id = s.app_id and p.source = 'official_provider' and p.status = 'verified_approved'
+          order by p.superseded_at desc nulls first limit 1
+        ) proof on s.status = 'not_visible'
+        left join lateral (
+          -- Two observations at least two hours apart, uninterrupted by a different version or status.
+          select max(c.completed_at) filter (where c.completed_at <= s.completed_at - interval '2 hours') as prior,
+            max(c.completed_at) filter (where (c.status, c.version) is distinct from (s.status, s.version)) as last_change
+          from store_checks c where c.app_id = s.app_id
+        ) history on s.status = 'release_not_found'
+        where s.status in ('not_visible', 'release_not_found')
       ), sync_issues as (
         select a.slug as app, null::text as version, null::uuid as validation_id,
           case when s.completed_at is null or s.completed_at < now() - interval '2 hours'
@@ -78,7 +124,7 @@ export class PublicationHealthRepository {
         where a.consented_at < now() - interval '2 hours'
       )
       select app, code, version, validation_id from (
-        select * from validation_issues union all select * from sync_issues
+        select * from validation_issues union all select * from sync_issues union all select * from store_issues
       ) issues
       where code is not null
       order by (code like 'VALIDATOR_DISPATCH_%') desc, app, code

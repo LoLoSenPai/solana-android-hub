@@ -9,7 +9,7 @@ export async function GET(request: Request, context: { params: Promise<{ appKey:
   try {
     const release = (await listCatalogReleases(appId, channel))[0];
     if (!release) return apiError(404, "RELEASE_NOT_FOUND", id, "No eligible Release exists in this channel.");
-    return NextResponse.json({ release, requestId: id }, { headers: { "cache-control": "public, max-age=30", "x-request-id": id } });
+    return NextResponse.json({ release, requestId: id }, { headers: { "cache-control": "no-store", "x-request-id": id } });
   } catch {
     return apiError(500, "CATALOG_UNAVAILABLE", id, "The catalogue is temporarily unavailable.");
   }

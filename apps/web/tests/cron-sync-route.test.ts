@@ -29,7 +29,7 @@ describe("authenticated cron sync", () => {
 
   it("passes the authenticated force option and reports completed results", async () => {
     const response = await POST(request('{"force":true}'));
-    expect(mocks.sync).toHaveBeenCalledWith(20, true);
+    expect(mocks.sync).toHaveBeenCalledWith(60, true);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toMatchObject({ attempted: 1, incomplete: 0, results: [{ status: "completed" }] });
@@ -39,13 +39,13 @@ describe("authenticated cron sync", () => {
     mocks.sync.mockResolvedValue([{ appId: "app", status, issues: ["PROVIDER_TIMEOUT"] }]);
     const response = await POST(request("{}"));
     expect(response.status).toBe(503);
-    expect(mocks.sync).toHaveBeenCalledWith(20, false);
+    expect(mocks.sync).toHaveBeenCalledWith(60, false);
     expect(await response.json()).toMatchObject({ attempted: 1, incomplete: 1, results: [{ status, issues: ["PROVIDER_TIMEOUT"] }] });
   });
 
   it("keeps scheduled GET runs unforced", async () => {
     const response = await GET(new Request("https://hub.example/api/v1/internal/cron/sync", { headers: { authorization: "Bearer cron-test-secret" } }));
     expect(response.status).toBe(200);
-    expect(mocks.sync).toHaveBeenCalledWith(20, false);
+    expect(mocks.sync).toHaveBeenCalledWith(60, false);
   });
 });

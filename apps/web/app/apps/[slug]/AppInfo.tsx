@@ -2,6 +2,7 @@ import type { CatalogAppDto } from "@hub/api-client";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { downloadHref } from "../../catalog/catalog-links";
 import { solanaMobileStatus } from "../../components/solana-mobile-status";
 import { categoryLabel } from "../../components/catalog-config";
 import { DetailAnchors } from "./DetailAnchors";
@@ -46,9 +47,9 @@ export function AppInfo({ app }: { app: CatalogAppDto }) {
       <dl>
         <Fact label="Publisher control">Dapport verified the publisher’s authority to manage this app.</Fact>
         <Fact label="Distribution consent">{app.publisher?.displayName || "The publisher"} authorized distribution through Dapport.</Fact>
-        <Fact label="Dapport file check">{trust.releaseAuthenticity === "server_binary_valid" ? "Passed. The APK matches its published identity and signing certificate." : "Development preview. A completed file check is unconfirmed for this APK."}</Fact>
-        <Fact label="Official Solana Mobile listing">{status.visibilityDescription}{store?.status === "visible" && store.versionCode ? ` Official version code ${store.versionCode}.` : ""}</Fact>
-        <Fact label="Solana Mobile approval for this APK">{trust.solanaMobileApproval === "rejected" ? "Rejected for this APK." : status.releaseDescription}</Fact>
+        <Fact label="Solana Mobile release">{status.releaseDescription}</Fact>
+        <Fact label="Dapport file check">{trust.releaseAuthenticity === "server_binary_valid" ? "Passed. The APK matches its published identity and signing certificate." : "Dapport has not confirmed this file."}</Fact>
+        <Fact label="Current store listing">{status.visibilityDescription}{store?.status === "visible" && store.versionCode ? ` Store version code ${store.versionCode}.` : ""}</Fact>
       </dl>
       <h3>APK identifiers</h3>
       <dl className={styles.identifiers}>
@@ -62,7 +63,7 @@ export function AppInfo({ app }: { app: CatalogAppDto }) {
     </details>
     <details id="install">
       <summary>How to install</summary>
-      <p>Get Dapport on your Android phone, then open this app’s listing in Dapport to install it.</p>
+      <p><Link href={downloadHref(app.slug)}>Continue with Dapport</Link> on your Android phone to review {app.name}. Android asks you to confirm the installation.</p>
       <Link href="/security#android-permission">Allowing Dapport to install apps</Link>
       <div className={styles.direct}>
         <p id="direct-apk-note">A direct download skips Dapport’s final on-device checks, including the APK identity, signer and downgrade checks. Android still handles the installation.</p>

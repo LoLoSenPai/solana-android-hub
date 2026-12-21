@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { connectDatabase, type HubSql } from "../src/client.js";
 import { parseJsonValue } from "../src/json.js";
+import { AuthRepository, CatalogRepository, PublisherOperationsRepository, PublisherRepository, ReleaseRepository } from "../src/index.js";
 import { ValidationRepository, type BinaryValidationResult } from "../src/validation-repository.js";
 
 // Opt in only against a disposable, migrated PostgreSQL database.
@@ -20,6 +21,9 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
     if (!sql) return;
     try {
       for (const publisher of publishers) {
+        await sql`delete from hub.release_approvals where release_id in (select r.id from hub.releases r
+            join hub.apps a on a.id = r.app_id where a.publisher_id = ${publisher})`;
+        await sql`delete from hub.sync_jobs where app_id in (select id from hub.apps where publisher_id = ${publisher})`;
         await sql`delete from hub.distribution_consents where app_id in (select id from hub.apps where publisher_id = ${publisher})`;
         await sql`delete from hub.releases where app_id in (select id from hub.apps where publisher_id = ${publisher})`;
         await sql`delete from hub.apps where publisher_id = ${publisher}`;
@@ -66,7 +70,7 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
           array['facilitate_apk_installation','list_app','monitor_future_releases','use_public_metadata'],
           'automatic', 'qa', now(), now() + interval '10 minutes', now())`;
     }
-    return { publisherId, appId, releaseId };
+    return { publisherId, walletId, appId, releaseId, packageName: `qa.integration.p${suffix}`, mint };
   }
 
   async function releaseState(releaseId: string) {
@@ -91,6 +95,120 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
       environment: "local" as const
     };
   }
+
+  it.each([true, false])("requires both production checks in either order (APK first: %s)", async (apkFirst) => {
+    const f = await fixture(true, "production");
+    const sync = new ReleaseRepository(sql);
+    const catalog = new CatalogRepository(sql);
+    const store = (versionCode: bigint | null) => sync.reconcileOfficialStoreApproval({
+      appId: f.appId, packageName: f.packageName, versionCode, sourceReference: "qa", evidence: { version: String(versionCode) },
+      environment: "production"
+    });
+    const check = async () => {
+      const { manifest } = await repository.createBinaryRun(f.releaseId, f.publisherId);
+      await repository.completeBinaryRun({ ...callback(manifest.runId), environment: "production" });
+    };
+    if (apkFirst) await check();
+    else await store(1n);
+    const live = () => catalog.listReleaseCandidates("production", undefined, undefined, f.publisherId);
+    expect(await live()).toHaveLength(0);
+    await expect(repository.publishValidatedRelease(f.releaseId, f.publisherId, "production")).rejects.toThrow("RELEASE_NOT_PUBLISHABLE");
+    if (apkFirst) await store(1n);
+    else await check();
+    expect(await live()).toHaveLength(1);
+    const list = () => new PublisherOperationsRepository(sql).listReleases(f.appId, f.publisherId);
+    expect((await list())[0]).toMatchObject({ is_live: true, is_store_confirmed: true });
+    expect(await store(2n)).toBe("release_not_found");
+    expect(await live()).toHaveLength(1);
+    expect((await list())[0]).toMatchObject({ is_live: true, is_store_confirmed: false });
+    await store(null);
+    expect(await live()).toHaveLength(1);
+    await sql`insert into hub.sync_jobs (app_id, kind, status, result, completed_at)
+      values (${f.appId}, 'scheduled', 'succeeded', '{"officialApproval":{"status":"not_visible","sourceReference":"qa"}}',
+      now() - interval '20 minutes')`;
+    await store(null);
+    expect(await live()).toHaveLength(0);
+    await store(1n);
+    expect(await live()).toHaveLength(1);
+    await sql`update hub.distribution_consents set status='revoked' where app_id=${f.appId}`;
+    expect(await live()).toHaveLength(0);
+  });
+
+  it.each(["current", "retained", "missing"])("allows a later store confirmation after reconsent with %s approval", async (proof) => {
+    const f = await fixture(true, "production");
+    const publishers = new PublisherRepository(sql);
+    const sync = new ReleaseRepository(sql);
+    const store = (versionCode: bigint) => sync.reconcileOfficialStoreApproval({
+      appId: f.appId, packageName: f.packageName, versionCode, sourceReference: "qa", evidence: {}, environment: "production"
+    });
+    const live = () => new CatalogRepository(sql).listReleaseCandidates("production", undefined, undefined, f.publisherId);
+    const run = await repository.createBinaryRun(f.releaseId, f.publisherId);
+    await repository.completeBinaryRun({ ...callback(run.manifest.runId), environment: "production" });
+    await store(1n);
+    expect(await live()).toHaveLength(1);
+    if (proof === "retained") await store(2n);
+    if (proof === "missing") await sql`update hub.release_approvals set superseded_at = now() where release_id = ${f.releaseId}`;
+    await new PublisherOperationsRepository(sql).revokeDistribution(f.appId, f.publisherId, "production");
+    expect(await releaseState(f.releaseId)).toMatchObject({ publication_status: "withdrawn" });
+    const app = await publishers.getAppForPublisher(f.appId, f.publisherId);
+    const challenge = await new AuthRepository(sql).createChallenge({
+      walletAddress: f.mint, purpose: "distribution_consent", environment: "production",
+      nonceHash: Buffer.from(randomUUID().replaceAll("-", "")), message: "Renew QA consent", expiresAt: new Date(Date.now() + 600_000)
+    });
+    try {
+      expect(await publishers.recordConsent({
+        app: app!, publisherWalletId: f.walletId, walletAddress: f.mint, challengeId: challenge.id,
+        environment: "production", signature: "QA signature", releasePolicy: "automatic", termsVersion: "qa",
+        scopes: ["facilitate_apk_installation", "list_app", "monitor_future_releases", "use_public_metadata"], verify: () => true
+      })).not.toBeNull();
+    } finally {
+      await sql`delete from hub.auth_challenges where id = ${challenge.id}`;
+    }
+    expect(await releaseState(f.releaseId)).toMatchObject({ publication_status: proof === "current" ? "published" : "unpublished" });
+    expect(await live()).toHaveLength(proof === "current" ? 1 : 0);
+    await store(1n);
+    expect(await live()).toHaveLength(1);
+  });
+
+  it("recovers a quarantined listing revision without another validation or a metadata log on every poll", async () => {
+    const f = await fixture(true, "production");
+    const run = await repository.createBinaryRun(f.releaseId, f.publisherId);
+    await repository.completeBinaryRun({ ...callback(run.manifest.runId), environment: "production" });
+    const sync = new ReleaseRepository(sql);
+    const revision = randomUUID().replaceAll("-", "").replaceAll("0", "1");
+    await sql`update hub.releases set validation_status='quarantined', quarantine_code='duplicate_binary_identity',
+      publication_status='published', published_at=now() - interval '3 days' where id=${f.releaseId}`;
+    await sql`insert into hub.releases (app_id,release_mint,metadata_uri,source_snapshot,source_snapshot_hash,package_name,
+        version_name,version_code,apk_uri,apk_size,apk_sha256,certificate_sha256,min_sdk,permissions,collection_verified,
+        metadata_immutable,discovered_slot,validation_status,quarantine_code)
+      select app_id,${revision},metadata_uri,source_snapshot,source_snapshot_hash,package_name,
+        version_name,version_code,apk_uri,apk_size,apk_sha256,certificate_sha256,min_sdk,permissions,collection_verified,
+        metadata_immutable,discovered_slot,validation_status,quarantine_code from hub.releases where id=${f.releaseId}`;
+    const digest = "a".repeat(64);
+    const shot = "https://qa.example/new.png";
+    const save = (slot: number) => sync.saveMetadataValidRelease({
+      app: { id: f.appId, packageName: f.packageName } as Parameters<typeof sync.saveMetadataValidRelease>[0]["app"],
+      releaseMint: f.mint, metadataUri: "https://qa.example/release", sourceSnapshotHash: digest,
+      sourceSnapshotJson: JSON.stringify({ releaseMetadata: {}, storefront: { mint: revision, screenshots: [shot] }, finalizedSlot: slot }),
+      normalized: {
+        schemaVersion: "0.4.0", name: "QA", description: "Test", shortDescription: "Test",
+        packageName: f.packageName, versionCode: 1n, versionName: "1.0", apkSha256: digest, apkSize: 1234,
+        certificateSha256: digest, minSdk: 26, apkUri: "https://qa.example/app.apk", screenshots: [], iconUri: "https://qa.example/icon.png",
+        permissions: ["android.permission.INTERNET"], locales: []
+      },
+      evidence: {} as Parameters<typeof sync.saveMetadataValidRelease>[0]["evidence"],
+      initialBackfill: false, environment: "production", previewAllowed: false, finalizedSlot: BigInt(slot), listingMints: [revision]
+    });
+    expect((await sync.listReleaseMints(f.appId))[0]).toBe(f.mint);
+    expect(await save(2)).toMatchObject({ validationStatus: "server_binary_valid", publicationStatus: "published", quarantineCode: null });
+    await save(3);
+    await sync.reconcileOfficialStoreApproval({ appId: f.appId, packageName: f.packageName, versionCode: 1n, sourceReference: "qa", evidence: {} });
+    const [item] = await new CatalogRepository(sql).listReleaseCandidates("production", undefined, undefined, f.publisherId);
+    expect(item?.screenshots).toEqual([shot]);
+    expect(item!.releaseUpdatedAt.getTime()).toBeLessThan(Date.now() - 2 * 86400000);
+    const [history] = await sql`select count(*)::int as n from hub.release_validation_runs where release_id=${f.releaseId}`;
+    expect(history?.n).toBe(2);
+  });
 
   it("exclusively leases queued runs, resets the lease on start and preserves the original queue deadline", async () => {
     const f = await fixture(true, "production");

@@ -107,12 +107,13 @@ export class CatalogRepository {
         a.slug,
         a.package_name,
         a.name as app_name,
-        a.short_description,
-        a.description,
-        coalesce(r.icon_uri, a.icon_uri) as icon_uri,
-        case when jsonb_array_length(r.screenshots) > 0 then r.screenshots else a.screenshots end as screenshots,
-        r.banner_uri,
-        r.feature_graphic_uri,
+        coalesce(r.source_snapshot #>> '{storefront,shortDescription}', a.short_description) as short_description,
+        coalesce(r.source_snapshot #>> '{storefront,description}', a.description) as description,
+        coalesce(r.source_snapshot #>> '{storefront,iconUri}', r.icon_uri, a.icon_uri) as icon_uri,
+        coalesce(r.source_snapshot #> '{storefront,screenshots}',
+          case when jsonb_array_length(r.screenshots) > 0 then r.screenshots else a.screenshots end) as screenshots,
+        case when r.source_snapshot ? 'storefront' then r.source_snapshot #>> '{storefront,bannerUri}' else r.banner_uri end as banner_uri,
+        case when r.source_snapshot ? 'storefront' then r.source_snapshot #>> '{storefront,featureGraphicUri}' else r.feature_graphic_uri end as feature_graphic_uri,
         classification.primary_category as hub_category,
         classification.tags as hub_tags,
         coalesce(publisher_links.links, '{}'::jsonb) as publisher_links,
@@ -142,7 +143,7 @@ export class CatalogRepository {
         r.validation_status,
         r.publication_status,
         approval.status as approval_status
-        , r.updated_at as release_updated_at
+        , coalesce(r.published_at, r.discovered_at) as release_updated_at
       from hub.apps a
       join hub.publishers p on p.id = a.publisher_id and p.status = 'active'
       join hub.releases r on r.app_id = a.id
@@ -195,6 +196,11 @@ export class CatalogRepository {
         where link.app_id = a.id
       ) publisher_links on true
       where a.claim_status = 'verified'
+        and r.quarantine_code is null
+        and (${environment} <> 'production' or (
+          r.publication_status = 'published' and r.validation_status = 'server_binary_valid'
+          and approval.status = 'verified_approved'
+        ))
         and a.distribution_enabled = true
         and a.revoked_at is null
         and a.suspended_at is null

@@ -3,7 +3,6 @@ import { z } from "zod";
 import { catalogCategorySchema, catalogSortSchema, gameGenreSchema } from "@hub/api-client";
 import { listCatalog } from "../../../../server/catalog-service";
 import { apiError, requestId } from "../../../../server/http";
-import { hubConfig } from "../../../../server/runtime";
 
 const querySchema = z.object({
   channel: z.enum(["trusted", "approved"]).default("trusted"),
@@ -39,7 +38,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     return NextResponse.json({ items, nextCursor: null, requestId: id }, {
       headers: {
         "x-request-id": id,
-        "cache-control": hubConfig.appEnvironment === "local" ? "no-store" : "public, max-age=30, stale-while-revalidate=120"
+        "cache-control": "no-store"
       }
     });
   } catch {

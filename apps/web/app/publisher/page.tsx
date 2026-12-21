@@ -11,14 +11,16 @@ export const metadata: Metadata = {
   alternates: { canonical: "/publisher" }
 };
 
-export default function PublisherPage() {
+export default async function PublisherPage({ searchParams }: { searchParams: Promise<{ package?: string | string[] }> }) {
   const onboardingEnabled = isPublisherOnboardingEnabled(hubConfig.heliusApiKey);
+  const query = (await searchParams).package;
+  const previewPackage = typeof query === "string" ? query.trim() : "";
 
   return (
     <main className={styles.page}>
       {onboardingEnabled
-        ? <PublisherClient termsVersion={hubConfig.consentTermsVersion} />
-        : <PublisherLanding />}
+        ? <PublisherClient termsVersion={hubConfig.consentTermsVersion} previewPackage={previewPackage} />
+        : <PublisherLanding previewPackage={previewPackage} />}
     </main>
   );
 }

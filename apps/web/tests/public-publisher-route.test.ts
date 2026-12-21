@@ -18,6 +18,7 @@ const profile = {
   links: { website: null, x: null, discord: null, telegram: null }
 };
 const id = "4ee7bd84-ef4f-4ab0-9338-9c1cebcdf3d6";
+const publicQueries = ["", "?channel=trusted", "?channel=approved"];
 
 function request(channel = "") {
   return GET(new Request(`https://hub.example/api/v1/publishers/test-dev${channel}`, {
@@ -67,12 +68,16 @@ describe("public publisher API", () => {
     expect(mocks.candidates).toHaveBeenCalledWith("production", undefined, undefined, profile.id);
   });
 
-  it("applies the approved channel to the publisher's apps", async () => {
-    const approved = record(1); approved.release.approvalStatus = "verified_approved";
-    mocks.candidates.mockResolvedValue([approved, record(2)]);
-    const response = await request("?channel=approved");
+  it.each(publicQueries)("requires approval and APK validation in production for /publishers/test-dev%s", async (query) => {
+    const unknown = record(2); unknown.release.approvalStatus = "unknown";
+    const rejected = record(3); rejected.release.approvalStatus = "rejected";
+    const unchecked = record(4); unchecked.release.validationStatus = "metadata_valid";
+    mocks.candidates.mockResolvedValue([record(1), unknown, rejected, unchecked]);
+    const response = await request(query);
+    expect(response.status).toBe(200);
     const result = publicPublisherProfileDtoSchema.parse(await response.json());
-    expect(result.apps.map((app: { slug: string }) => app.slug)).toEqual(["app-1"]);
+    expect(result.apps.map((app) => app.slug)).toEqual(["app-1"]);
+    expect(result.apps[0]?.latestRelease.trust.solanaMobileApproval).toBe("verified_approved");
   });
 
   it("normalizes database failures without exposing internal errors", async () => {
@@ -82,9 +87,10 @@ describe("public publisher API", () => {
     expect(await response.json()).toEqual({ error: { code: "PUBLISHER_PROFILE_UNAVAILABLE", message: "The publisher profile is temporarily unavailable." }, requestId: id });
   });
 
-  it("shows official v11 presence while serving published v10 without approving it", async () => {
+  it.each(publicQueries)("does not transfer official v11 approval to published v10 for /publishers/test-dev%s", async (query) => {
     const published = record(1);
     published.release.versionCode = 10n;
+    published.release.approvalStatus = "unknown";
     published.solanaMobileStore = {
       status: "visible", versionCode: "11", checkedAt: "2026-10-27T12:00:00.000Z",
       sourceReference: "https://dappstore.solanamobile.com/graphql#explore"
@@ -92,12 +98,13 @@ describe("public publisher API", () => {
     const unpublished = structuredClone(published);
     unpublished.release = { ...published.release, id: "20000000-0000-4000-8000-000000000011", versionCode: 11n, publicationStatus: "unpublished", approvalStatus: "verified_approved" };
     mocks.candidates.mockResolvedValue([unpublished, published]);
-    const result = publicPublisherProfileDtoSchema.parse(await (await request()).json());
-    expect(result.apps[0]?.solanaMobileStore?.status).toBe("visible");
-    expect(result.apps[0]?.latestRelease.versionCode).toBe("10");
-    expect(result.apps[0]?.latestRelease.trust.solanaMobileApproval).toBe("unknown");
-    const approved = publicPublisherProfileDtoSchema.parse(await (await request("?channel=approved")).json());
-    expect(approved.apps).toEqual([]);
+    const result = publicPublisherProfileDtoSchema.parse(await (await request(query)).json());
+    expect(result.apps).toEqual([]);
+
+    published.release.approvalStatus = "verified_approved";
+    const retained = publicPublisherProfileDtoSchema.parse(await (await request(query)).json());
+    expect(retained.apps[0]?.latestRelease.versionCode).toBe("10");
+    expect(retained.apps[0]?.solanaMobileStore?.versionCode).toBe("11");
   });
 });
 
@@ -111,7 +118,7 @@ function record(index: number): CatalogAppRecord {
     release: {
       id: `20000000-0000-4000-8000-00000000000${index}`, releaseMint: `release-${index}`, appMint: `app-${index}-mint`,
       packageName: `com.example.app${index}`, versionName: "1.0.0", versionCode: 1n, certificateSha256: "a".repeat(64),
-      permissions: [], validationStatus: "server_binary_valid", publicationStatus: "published", approvalStatus: "unknown"
+      permissions: [], validationStatus: "server_binary_valid", publicationStatus: "published", approvalStatus: "verified_approved"
     },
     binary: { apkUri: "https://example.com/app.apk", apkSize: 1024, apkSha256: "b".repeat(64), minSdk: 26, targetSdk: 36 },
     releaseUpdatedAt: new Date("2026-10-12T00:00:00.000Z")

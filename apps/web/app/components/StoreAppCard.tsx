@@ -1,26 +1,24 @@
 "use client";
 
-import type { CatalogAppDto, CatalogChannel } from "@hub/api-client";
+import type { CatalogAppDto } from "@hub/api-client";
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { appHref } from "../catalog/catalog-channel";
+import { appHref } from "../catalog/catalog-links";
 import { categoryLabel, genreLabel } from "./catalog-config";
 import { SolanaMobileRating } from "./SolanaMobileRating";
 import { solanaMobileStatus } from "./solana-mobile-status";
 
 export function StoreAppCard({
   app,
-  channel = "trusted",
   layout = "grid"
 }: {
   app: CatalogAppDto;
-  channel?: CatalogChannel;
   layout?: "grid" | "list";
 }) {
   const status = solanaMobileStatus(app);
   const artwork = app.bannerUrl ?? app.featureGraphicUrl ?? app.screenshots[0];
-  const href = appHref(app.slug, channel);
+  const href = appHref(app.slug);
 
   if (layout === "list") {
     return (
@@ -38,9 +36,9 @@ export function StoreAppCard({
           <strong>{categoryLabel(app.category)}</strong>
         </div>
         <div className="catalogue-list-status">
-          <span>Availability</span>
-          <strong className={status.visibility === "visible" ? "is-approved" : "is-unverified"}>
-            {status.label}{status.preview ? " · Development preview" : ""}
+          <span>Release checks</span>
+          <strong className={status.checked ? "is-approved" : "is-unverified"}>
+            {status.label}
           </strong>
         </div>
         <Link className="card-action" href={href}>View app</Link>
@@ -64,8 +62,7 @@ export function StoreAppCard({
         </div>
         <div className="catalogue-card-meta">
           {app.genres.map((genre) => <span key={genre}>{genreLabel(genre)}</span>)}
-          <span className={status.visibility === "visible" ? "catalogue-status-solana" : "catalogue-status-dapport"}>{status.label}</span>
-          {status.preview ? <span className="catalogue-status-preview">Development preview</span> : null}
+          <span className={status.checked ? "catalogue-status-solana" : "catalogue-status-dapport"}>{status.label}</span>
         </div>
       </div>
     </article>

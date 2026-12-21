@@ -1,8 +1,15 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/ssr/ArrowUpRight";
 import { DownloadSimple } from "@phosphor-icons/react/dist/ssr/DownloadSimple";
+import { getCatalogApp } from "../../server/catalog-service";
+import { hubConfig } from "../../server/runtime";
+import { appHref } from "../catalog/catalog-links";
+import { DownloadQr } from "./DownloadQr";
+import { installTarget } from "./install-target";
+import { ListingVisit } from "../components/ListingVisit";
 import styles from "./DownloadPage.module.css";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +20,13 @@ export const metadata: Metadata = {
   alternates: { canonical: "/download" }
 };
 
-export default function DownloadPage() {
+export default async function DownloadPage({ searchParams }: {
+  searchParams: Promise<{ app?: string | string[] }>;
+}) {
+  const { app } = await searchParams;
+  const request = await headers();
+  const android = /android/i.test(request.get("sec-ch-ua-platform") ?? request.get("user-agent") ?? "");
+  const target = await installTarget(app, hubConfig.hubOrigin, (slug) => getCatalogApp(slug, "approved"));
   const apkUrl = optionalUrl(process.env.NEXT_PUBLIC_HUB_ANDROID_APK_URL);
   const apkVersion = process.env.NEXT_PUBLIC_HUB_ANDROID_APK_VERSION?.trim();
   const apkSha256 = process.env.NEXT_PUBLIC_HUB_ANDROID_APK_SHA256?.trim();
@@ -23,15 +36,33 @@ export default function DownloadPage() {
 
   return (
     <main id="download" className={styles.page}>
+      {target && <ListingVisit type="install" slug={target.slug} />}
       <section className={styles.lead} aria-labelledby="download-title">
         <div className={styles.frame + " " + styles.layout}>
           <div className={styles.intro}>
-            <h1 id="download-title">Get Dapport</h1>
-            <p className={styles.introCopy}>
-              Browse, install and update Solana apps on Android. Dapport verifies each APK on your phone before handing it to Android for installation.
-            </p>
+            {target && <Link className={styles.textLink} href={appHref(target.slug)}>Back to {target.name}</Link>}
+            <h1 id="download-title">{target ? `Get ${target.name}` : "Get Dapport"}</h1>
+            {app !== undefined && !target && (
+              <p className={styles.androidNote}>This listing is unavailable. <Link href="/#apps">Browse available apps</Link></p>
+            )}
+            {target && android ? (
+              <>
+                <p className={styles.introCopy}>Review {target.name} in Dapport and choose whether to install it.</p>
+                <a className={styles.action} href={target.openUrl}>Open in Dapport <ArrowUpRight aria-hidden="true" /></a>
+                <p className={styles.fallback}>If nothing opens, install or update Dapport first. Return to this page and tap “Open in Dapport” again.</p>
+              </>
+            ) : target ? (
+              <div className={styles.handoff}>
+                <DownloadQr url={target.downloadUrl} />
+                <p>Scan with your Android phone to open this page, then tap “Open in Dapport”. You’ll review {target.name} before installing it.</p>
+              </div>
+            ) : (
+              <p className={styles.introCopy}>
+                Browse, install and update Solana apps on Android. Dapport verifies each APK on your phone before handing it to Android for installation.
+              </p>
+            )}
             {apkUrl ? (
-              <a className={styles.action} href={apkUrl.href} aria-describedby="android-note" rel="noreferrer">
+              <a className={target ? styles.textLink : styles.action} href={apkUrl.href} target={target ? "_blank" : undefined} aria-describedby="android-note" rel="noreferrer">
                 <DownloadSimple aria-hidden="true" />
                 Download Dapport
               </a>
@@ -83,8 +114,8 @@ export default function DownloadPage() {
             <p>If prompted, allow installs from the browser or file manager you used. Then confirm the installation in Android.</p>
           </li>
           <li>
-            <h3>Open Dapport</h3>
-            <p>Choose an app and review its release details. Dapport verifies the APK before Android asks you to confirm.</p>
+            <h3>{target ? `Open ${target.name} in Dapport` : "Open Dapport"}</h3>
+            <p>{target ? "Return to this page on your phone and tap “Open in Dapport” to review the app." : "Choose an app and review its release details."} Dapport verifies the APK before Android asks you to confirm.</p>
           </li>
         </ol>
       </section>

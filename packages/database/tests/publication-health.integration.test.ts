@@ -86,20 +86,35 @@ describe.skipIf(!databaseUrl)("publication health (PostgreSQL)", () => {
     version?: number;
     publication?: "published" | "unpublished";
     validation?: "metadata_valid" | "validating_binary" | "server_binary_valid" | "quarantined";
+    quarantineCode?: string;
     discoveredAt?: Date;
   } = {}) {
     const id = randomUUID();
     await sql`
       insert into hub.releases (id, app_id, release_mint, metadata_uri, source_snapshot, source_snapshot_hash,
         package_name, version_name, version_code, apk_uri, apk_size, apk_sha256, certificate_sha256, min_sdk,
-        collection_verified, metadata_immutable, discovered_slot, discovered_at, validation_status, publication_status)
+        collection_verified, metadata_immutable, discovered_slot, discovered_at, validation_status, publication_status, quarantine_code)
       values (${id}, ${app.appId}, ${mint()}, 'https://qa.example/release', '{}'::jsonb, ${digest},
         ${app.packageName}, '1.0', ${options.version ?? 1}, 'https://qa.example/app.apk', 1234, ${digest}, ${digest}, 26,
         true, true, 1, ${options.discoveredAt ?? minutesAgo(120)},
         ${options.validation ?? "metadata_valid"}::hub.release_validation_status,
-        ${options.publication ?? "unpublished"}::hub.publication_status)
+        ${options.publication ?? "unpublished"}::hub.publication_status, ${options.quarantineCode ?? null})
     `;
     return id;
+  }
+
+  async function approve(sql: HubSql, releaseId: string, source: "manual_admin" | "official_provider" = "official_provider") {
+    await sql`insert into hub.release_approvals (release_id, source, status, verified_at)
+      values (${releaseId}, ${source}::hub.approval_source, 'verified_approved', now() - interval '1 day')`;
+  }
+
+  async function storeCheck(sql: HubSql, app: { appId: string; packageName: string },
+    status: "verified" | "not_visible" | "release_not_found", versionCode: string | null, ageMinutes: number) {
+    const officialApproval = {
+      status, versionCode, androidPackage: app.packageName, sourceReference: "https://dappstore.solanamobile.com/graphql#explore"
+    };
+    await sql`insert into hub.sync_jobs (app_id, kind, status, created_at, completed_at, result)
+      values (${app.appId}, 'manual', 'succeeded', ${minutesAgo(ageMinutes)}, ${minutesAgo(ageMinutes)}, ${sql.json({ officialApproval })})`;
   }
 
   async function runFixture(sql: HubSql, releaseId: string, options: {
@@ -148,14 +163,14 @@ describe.skipIf(!databaseUrl)("publication health (PostgreSQL)", () => {
     const veryNew = await appFixture(sql);
     await releaseFixture(sql, veryNew, { discoveredAt: fresh() });
     const manual = await appFixture(sql, { policy: "manual" });
-    await releaseFixture(sql, manual, { validation: "server_binary_valid" });
+    await approve(sql, await releaseFixture(sql, manual, { validation: "server_binary_valid" }));
     const superseded = await appFixture(sql);
     await runFixture(sql, await releaseFixture(sql, superseded), { failureCode: "VALIDATOR_DISPATCH_FAILED" });
     await releaseFixture(sql, superseded, { version: 2, validation: "server_binary_valid", publication: "published" });
     const refused = await appFixture(sql);
     await runFixture(sql, await releaseFixture(sql, refused), { failureCode: "APK_SHA256_MISMATCH" });
     const blocked = await appFixture(sql);
-    await releaseFixture(sql, blocked, { validation: "server_binary_valid" });
+    await approve(sql, await releaseFixture(sql, blocked, { validation: "server_binary_valid" }));
     const staging = await appFixture(sql, { environment: "staging" });
     await releaseFixture(sql, staging);
     const suspended = await appFixture(sql, { suspended: true });
@@ -168,6 +183,64 @@ describe.skipIf(!databaseUrl)("publication health (PostgreSQL)", () => {
       { app: missing.slug, code: "VALIDATOR_NOT_STARTED", validationId: null, version: "1" },
       { app: blocked.slug, code: "AUTOMATIC_PUBLICATION_PENDING", validationId: null, version: "1" }
     ]));
+  }));
+
+  it("only expects automatic publication with a current Solana confirmation of the validated APK", () => withFixtures(async (sql, read) => {
+    const app = await appFixture(sql);
+    const release = await releaseFixture(sql, app, { validation: "server_binary_valid" });
+    expect((await read()).issues).toEqual([]);
+    await approve(sql, release, "manual_admin");
+    expect((await read()).issues).toEqual([]);
+    await sql`update hub.release_approvals set superseded_at = now() where release_id = ${release}`;
+    await approve(sql, release);
+    await releaseFixture(sql, app, { version: 2, validation: "server_binary_valid" });
+    expect((await read()).issues).toEqual([{ app: app.slug, code: "AUTOMATIC_PUBLICATION_PENDING", version: "1", validationId: null }]);
+    await sql`update hub.release_approvals set evidence = '{"retained":true}' where release_id = ${release}`;
+    expect((await read()).issues).toEqual([]);
+    await sql`update hub.release_approvals set evidence = '{}', superseded_at = now() where release_id = ${release}`;
+    expect((await read()).issues).toEqual([]);
+  }));
+
+  it("flags the newest real quarantine even alongside a published version, excluding listing revisions", () => withFixtures(async (sql, read) => {
+    const app = await appFixture(sql);
+    await releaseFixture(sql, app, { validation: "server_binary_valid", publication: "published" });
+    await releaseFixture(sql, app, { validation: "quarantined", quarantineCode: "listing_revision" });
+    expect((await read()).issues).toEqual([]);
+    await releaseFixture(sql, app, { validation: "quarantined", quarantineCode: "certificate_changed" });
+    expect((await read()).issues).toEqual([{ app: app.slug, code: "RELEASE_QUARANTINED", version: "1", validationId: null }]);
+    await releaseFixture(sql, app, { version: 2, validation: "quarantined" });
+    expect((await read()).issues).toEqual([{ app: app.slug, code: "RELEASE_QUARANTINED", version: "2", validationId: null }]);
+    await releaseFixture(sql, app, { version: 3, validation: "server_binary_valid" });
+    expect((await read()).issues).toEqual([]);
+  }));
+
+  it("distinguishes confirmed removal from first listing, transient absence and restored approval", () => withFixtures(async (sql, read) => {
+    const app = await appFixture(sql);
+    const release = await releaseFixture(sql, app, { validation: "server_binary_valid", publication: "published" });
+    await storeCheck(sql, app, "not_visible", null, 30);
+    expect((await read()).issues).toEqual([]);
+    await approve(sql, release);
+    expect((await read()).issues).toEqual([]);
+    await sql`update hub.release_approvals set superseded_at = ${minutesAgo(15)} where release_id = ${release}`;
+    await storeCheck(sql, app, "not_visible", null, 14);
+    expect((await read()).issues).toEqual([{ app: app.slug, code: "OFFICIAL_STORE_REMOVAL_CONFIRMED", version: null, validationId: null }]);
+    await approve(sql, await releaseFixture(sql, app, { version: 2, validation: "server_binary_valid", publication: "published" }));
+    expect((await read()).issues).toEqual([]);
+  }));
+
+  it("requires a sustained mismatch for the same store version and clears it on recovery", () => withFixtures(async (sql, read) => {
+    const app = await appFixture(sql);
+    await approve(sql, await releaseFixture(sql, app, { validation: "server_binary_valid", publication: "published" }));
+    await storeCheck(sql, app, "release_not_found", "2", 230);
+    await storeCheck(sql, app, "verified", "2", 210);
+    await storeCheck(sql, app, "release_not_found", "3", 190);
+    await storeCheck(sql, app, "release_not_found", "2", 155);
+    await storeCheck(sql, app, "release_not_found", "2", 40);
+    expect((await read()).issues).toEqual([]);
+    await storeCheck(sql, app, "release_not_found", "2", 30);
+    expect((await read()).issues).toEqual([{ app: app.slug, code: "OFFICIAL_RELEASE_NOT_FOUND", version: "2", validationId: null }]);
+    await storeCheck(sql, app, "verified", "2", 1);
+    expect((await read()).issues).toEqual([]);
   }));
 
   it("alerts on missing or repeatedly failed scheduled synchronization after the grace period", () => withFixtures(async (sql, read) => {

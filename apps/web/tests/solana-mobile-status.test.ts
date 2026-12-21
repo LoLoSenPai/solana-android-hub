@@ -1,32 +1,33 @@
 import { describe, expect, it } from "vitest";
 import { solanaMobileStatus } from "../app/components/solana-mobile-status";
 
-const release = { versionCode: "9", previewOnly: false, trust: { solanaMobileApproval: "unknown" as const } };
-const visible = { status: "visible" as const, versionCode: "10" };
+const release = {
+  versionCode: "9", previewOnly: false,
+  trust: { solanaMobileApproval: "verified_approved", releaseAuthenticity: "server_binary_valid" }
+} as const;
+const visible = { status: "visible", versionCode: "10" } as const;
 
 describe("Solana Mobile status", () => {
-  it("shows a listed app while distinguishing a different, unconfirmed APK", () => {
+  it("keeps the previous confirmation when the store lists a different version", () => {
     const status = solanaMobileStatus({ solanaMobileStore: visible, latestRelease: release });
-    expect(status.label).toBe("On Solana Mobile");
-    expect(status.releaseDescription).toContain("different version");
-    expect(status.releaseDescription).toContain("not confirmed");
+    expect(status.label).toBe("APK checked by Dapport");
+    expect(status.releaseDescription).toContain("confirmed this version");
+    expect(status.releaseDescription).toContain("now lists a different version");
   });
-  it("describes absence without implying rejection", () => {
+
+  it("distinguishes an absent listing from rejection and an unavailable store check", () => {
     const status = solanaMobileStatus({ solanaMobileStore: { status: "not_visible", versionCode: null }, latestRelease: release });
-    expect(status.label).toBe("Not on Solana Mobile");
     expect(status.visibilityDescription).toContain("does not mean it was rejected");
+    expect(solanaMobileStatus({ latestRelease: release }).visibilityDescription).toContain("could not be verified");
   });
-  it("does not turn an unavailable check into a refusal", () => {
-    expect(solanaMobileStatus({ solanaMobileStore: null, latestRelease: release }).label).toBe("Solana Mobile availability unverified");
-  });
-  it("retains the preview state alongside visibility", () => {
-    const status = solanaMobileStatus({ solanaMobileStore: visible, latestRelease: { ...release, previewOnly: true } });
-    expect(status.preview).toBe(true);
-    expect(status.visibility).toBe("visible");
-  });
-  it("supports old verified DTOs but gives explicit store status precedence", () => {
-    const verified = { ...release, trust: { solanaMobileApproval: "verified_approved" as const } };
-    expect(solanaMobileStatus({ latestRelease: verified }).label).toBe("On Solana Mobile");
-    expect(solanaMobileStatus({ solanaMobileStore: { status: "not_visible", versionCode: null }, latestRelease: verified }).label).toBe("Not on Solana Mobile");
+
+  it("reserves the checked badge for confirmed releases that passed binary validation", () => {
+    for (const candidate of [
+      { ...release, previewOnly: true },
+      { ...release, trust: { ...release.trust, solanaMobileApproval: "unknown" } },
+      { ...release, trust: { ...release.trust, releaseAuthenticity: "development_preview" } }
+    ] as const) {
+      expect(solanaMobileStatus({ solanaMobileStore: visible, latestRelease: candidate }).checked).toBe(false);
+    }
   });
 });

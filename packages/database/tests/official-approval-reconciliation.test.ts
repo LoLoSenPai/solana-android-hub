@@ -49,6 +49,7 @@ describe("official Solana Mobile approval reconciliation", () => {
     const harness = sqlHarness((call) => {
       if (call.text.includes("select package_name from hub.apps")) return [{ package_name: "com.example.game" }];
       if (call.text.includes("select approval.release_id")) return [{ release_id: "release-v1" }];
+      if (call.text.includes("as confirmed")) return [{ confirmed: true }];
       return [];
     });
     const repository = new ReleaseRepository(harness.sql);
@@ -62,7 +63,7 @@ describe("official Solana Mobile approval reconciliation", () => {
     })).resolves.toBe("not_visible");
 
     const statements = harness.calls.map((call) => call.text).join("\n");
-    expect(statements).toContain("set superseded_at = now()");
+    expect(statements).toContain("set superseded_at = case");
     expect(statements).not.toContain("'rejected'");
   });
 });

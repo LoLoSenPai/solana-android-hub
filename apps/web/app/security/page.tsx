@@ -49,12 +49,12 @@ export default function SecurityPage() {
           <section id="apps-publishers" aria-labelledby="apps-heading" tabIndex={-1}>
             <h2 id="apps-heading">Apps &amp; publishers</h2>
             <Question id="solana-mobile" title="How is Dapport related to Solana Mobile?">
-              <p>Dapport is an independent catalogue that uses the public Solana Mobile publishing format and distributes apps with each publisher’s permission. Solana Mobile operates its own store and makes its own approval decisions.</p>
-              <p>The verification details distinguish availability in Solana Mobile’s store from whether the exact APK on Dapport matches an approved release.</p>
+              <p>Dapport is an independent catalogue that uses the public Solana Mobile publishing format and distributes apps with each publisher’s permission. Solana Mobile operates its own store. It does not operate or endorse Dapport.</p>
+              <p>Before listing an app, Dapport confirms the version in the Solana Mobile dApp Store and checks the APK. “APK checked by Dapport” refers to Dapport’s own file checks.</p>
             </Question>
             <Question id="release-checks" title="What does Dapport verify before installation?">
               <p>Dapport verifies the current App NFT publishing authority, the relationship between the app and its release, and the publisher’s distribution consent. It checks the APK against finalized Solana release data. Dapport checks the file on your phone again before Android asks you to install it.</p>
-              <p>These checks establish where the file came from. They do not audit an app’s code, guarantee its safety, assess an investment or indicate Solana Mobile approval.</p>
+              <p>These checks establish where the file came from. They do not audit an app’s code, guarantee its safety or assess an investment.</p>
               <a href="#apk-checks">See how the APK is checked <ArrowRight aria-hidden="true" /></a>
             </Question>
             <Question id="app-permissions" title="What do the permissions on an app’s listing mean?">
@@ -63,7 +63,8 @@ export default function SecurityPage() {
               <a href="https://support.google.com/android/answer/9431959?hl=en">Change an app’s permissions in Android <ArrowUpRight aria-hidden="true" /></a>
             </Question>
             <Question id="missing-apps" title="Why are some Solana Mobile apps missing?">
-              <p>Each publisher chooses which apps Dapport can distribute. A Dapport listing requires the publisher’s consent and a release that passes the catalogue checks. Publishers can withdraw that consent later.</p>
+              <p>Each publisher chooses which apps Dapport can distribute and can withdraw permission later. An app only appears once a release passes both checks.</p>
+              <p>While Dapport checks an update, the last confirmed version may still be available. The app’s verification details show which version Dapport checked.</p>
               <Link href="/publisher">List your app on Dapport <ArrowRight aria-hidden="true" /></Link>
             </Question>
           </section>
@@ -79,6 +80,11 @@ export default function SecurityPage() {
             <Question id="publisher-consent" title="How is a publisher’s permission recorded?">
               <p>Publishers sign a distribution consent message separately from their authentication message. Consent is bound to the app, domain, environment, policy and terms version. Publishers keep their signing keys and can revoke distribution from their workspace.</p>
               <Link href="/publisher/distribution-terms">Publisher distribution terms <ArrowRight aria-hidden="true" /></Link>
+            </Question>
+            <Question id="requests" title="How do app requests work?">
+              <p>Search for a missing app and select Request. Dapport uses Seeker Tracker to suggest apps and checks the Solana Mobile listing before accepting a request. Each publisher decides whether to join.</p>
+              <p>Your browser or phone saves your requests and a random identifier. Dapport stores a hash of the identifier to count one request per app on that device. You can remove a request from the same browser or phone. Clearing its storage disconnects you from previous requests.</p>
+              <p>Publishers can see request totals, web page views and visits to the installation page. These counters do not tell them who installed an app.</p>
             </Question>
             <Question id="privacy" title="What does Dapport know about my installed apps?">
               <p>Dapport keeps a local record of the apps it successfully installs. It uses targeted package checks where Android permits them to detect installation or update conflicts. Your installed-app inventory stays on your device.</p>

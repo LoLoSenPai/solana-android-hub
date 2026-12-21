@@ -28,6 +28,7 @@ const REQUEST_TIMEOUT_MS = 5_000;
 const androidPackageSchema = z.string().trim().min(3).max(255)
   .regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/);
 const releaseSchema = z.object({
+  media: z.array(z.object({ purpose: z.string(), uri: z.string() })).optional(),
   androidDetails: z.object({
     versionCode: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
   }).nullable()
@@ -72,6 +73,7 @@ const ratingResponseSchema = z.object({
 export type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprovalProvider, SolanaMobileRatingProvider {
+  private listingPages = new Map<string, number>();
   private catalogPromise: Promise<Map<string, bigint | null>> | null = null;
   private catalogExpiresAt = 0;
   private catalogLoading = false;
@@ -158,8 +160,28 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
     return this.catalogPromise;
   }
 
+  // Only consented apps with several listing NFTs need this extra request.
+  // Resolve the release in the same consumer feed, never a draft/detail endpoint.
+  public async lookupListingMedia(androidPackage: string, versionCode: bigint) {
+    const catalog = await this.loadVisibleCatalog();
+    const page = this.listingPages.get(androidPackage);
+    if (page === undefined || catalog.get(androidPackage) !== versionCode) return null;
+    const result = await this.fetchPage(page, true);
+    for (const { node } of result.data?.explore.units.edges ?? []) {
+      if (node.__typename !== "DAppsByCategoryUnit") continue;
+      for (const { node: item } of node.dApps?.edges ?? []) {
+        const details = item.lastRelease?.androidDetails;
+        if (item.androidPackage === androidPackage && details && BigInt(details.versionCode) === versionCode) {
+          return item.lastRelease?.media ?? null;
+        }
+      }
+    }
+    return null;
+  }
+
   private async fetchVisibleCatalog(): Promise<Map<string, bigint | null>> {
     const catalog = new Map<string, bigint | null>();
+    const pages = new Map<string, number>();
     const deadline = this.now().getTime() + CATALOG_TIMEOUT_MS;
     for (let page = 0; page < MAX_CATALOG_PAGES; page += 1) {
       if (this.now().getTime() >= deadline) throw new OfficialProviderError("OFFICIAL_PROVIDER_CATALOG_TIMEOUT");
@@ -182,6 +204,7 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
           // A missing release in another category must not erase an observed version.
           if (previousVersion === undefined || previousVersion === null || (version !== null && version > previousVersion)) {
             catalog.set(appEdge.node.androidPackage, version);
+            pages.set(appEdge.node.androidPackage, page);
           }
         }
       }
@@ -189,12 +212,17 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
       if (hasNextPage && (pageEntries === 0 || catalog.size === previousSize)) {
         throw new OfficialProviderError("OFFICIAL_PROVIDER_CATALOG_NOT_PROGRESSING");
       }
-      if (!hasNextPage) return catalog;
+      if (!hasNextPage) {
+        if (!catalog.size) throw new OfficialProviderError("OFFICIAL_PROVIDER_INVALID_RESPONSE");
+        this.listingPages = pages;
+        return catalog;
+      }
     }
     throw new OfficialProviderError("OFFICIAL_PROVIDER_CATALOG_LIMIT_REACHED");
   }
 
-  private async fetchPage(page: number): Promise<z.infer<typeof exploreResponseSchema>> {
+  private async fetchPage(page: number, withMedia = false): Promise<z.infer<typeof exploreResponseSchema>> {
+    const limit = withMedia ? 2 * 1024 * 1024 : MAX_RESPONSE_BYTES;
     const response = await this.fetchImpl(SOLANA_MOBILE_GRAPHQL_ENDPOINT, {
       method: "POST",
       headers: {
@@ -204,16 +232,16 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
         referer: "https://dapport.app/",
         "user-agent": "Dapport/1.0 (+https://dapport.app)"
       },
-      body: JSON.stringify({ query: buildExploreQuery(page) }),
+      body: JSON.stringify({ query: buildExploreQuery(page, withMedia) }),
       redirect: "error",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
     if (!response.ok) throw new OfficialProviderError("OFFICIAL_PROVIDER_HTTP_ERROR");
 
     const contentLength = Number(response.headers.get("content-length") ?? 0);
-    if (contentLength > MAX_RESPONSE_BYTES) throw new OfficialProviderError("OFFICIAL_PROVIDER_RESPONSE_TOO_LARGE");
+    if (contentLength > limit) throw new OfficialProviderError("OFFICIAL_PROVIDER_RESPONSE_TOO_LARGE");
     const body = await response.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_RESPONSE_BYTES) {
+    if (new TextEncoder().encode(body).byteLength > limit) {
       throw new OfficialProviderError("OFFICIAL_PROVIDER_RESPONSE_TOO_LARGE");
     }
 
@@ -267,7 +295,7 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
   }
 }
 
-function buildExploreQuery(page: number): string {
+function buildExploreQuery(page: number, withMedia = false): string {
   const context = `{locale: "${SEEKER_STORE_CONTEXT.locale}", platformSdk: ${SEEKER_STORE_CONTEXT.platformSdk}, pixelDensity: ${SEEKER_STORE_CONTEXT.pixelDensity}, model: "${SEEKER_STORE_CONTEXT.model}"}`;
   const after = page === 0 ? "" : `, after: "${page * PAGE_SIZE}"`;
   return `query DapportOfficialCatalogLookup {
@@ -283,7 +311,7 @@ function buildExploreQuery(page: number): string {
                   node {
                     androidPackage
                     lastRelease(systemContext: ${context}) {
-                      androidDetails { versionCode }
+                      androidDetails { versionCode }${withMedia ? " media { purpose uri }" : ""}
                     }
                   }
                 }

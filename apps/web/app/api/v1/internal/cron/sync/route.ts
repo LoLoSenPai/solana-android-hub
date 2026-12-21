@@ -32,7 +32,7 @@ async function runSync(request: Request): Promise<NextResponse> {
       return apiError(400, "INVALID_SYNC_OPTIONS", id, "Sync options are invalid.");
     }
   }
-  const results = await syncDuePublisherApps(20, force);
+  const results = await syncDuePublisherApps(60, force);
   const incomplete = results.filter((result) => result.status === "failed" || result.status === "partial").length;
   return NextResponse.json({ attempted: results.length, incomplete, results, requestId: id }, {
     status: incomplete ? 503 : 200,

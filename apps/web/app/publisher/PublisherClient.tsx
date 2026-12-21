@@ -20,6 +20,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { PublisherAvatar } from "../components/PublisherAvatar";
 import { PublisherLanding } from "./PublisherLanding";
 import { PublisherProfileEditor, type ProfileInput, type ProfileResponse } from "./PublisherProfileEditor";
+import { publisherStatsSchema, validPackage, type PublisherStats } from "./publisher-preview";
+import { releaseStatus, releaseSummary, versionLabel, type PublisherDistribution, type PublisherRelease } from "./publisher-releases";
 import styles from "./PublisherStudio.module.css";
 
 type CompatibleWallet = WalletWithFeatures<StandardConnectFeature & SolanaSignMessageFeature>;
@@ -34,34 +36,17 @@ interface DiscoveredApp {
   iconUrl: string | null;
 }
 
-interface ClaimedApp extends DiscoveredApp {
+interface ClaimedApp extends DiscoveredApp, PublisherDistribution {
   id: string;
   slug: string;
-  claimStatus: string;
-  consented?: boolean;
-  consentStatus?: string | null;
-  distributionEnabled?: boolean;
-  releasePolicy?: ReleasePolicy;
   releaseCount?: number;
   category?: CatalogCategory;
   genres?: readonly GameGenre[];
   publisherLinks?: PublisherLinks;
 }
 
-interface PublisherRelease {
-  id: string;
-  release_mint: string;
-  version_name: string;
-  version_code: string;
-  validation_status: "discovered" | "metadata_valid" | "validating_binary" | "server_binary_valid" | "quarantined";
-  publication_status: "preview" | "unpublished" | "published" | "ignored" | "withdrawn";
-  quarantine_code: string | null;
-  validation_run_status?: string | null;
-  validation_failure_codes?: readonly string[];
-  created_at: string;
-}
-
-export function PublisherClient({ termsVersion }: { termsVersion: string }) {
+export function PublisherClient({ termsVersion, previewPackage }: { termsVersion: string; previewPackage: string }) {
+  const targetPackage = validPackage(previewPackage) ? previewPackage : null;
   const registry = useMemo(getWallets, []);
   const [wallets, setWallets] = useState<readonly CompatibleWallet[]>([]);
   const [activeWallet, setActiveWallet] = useState<CompatibleWallet | null>(null);
@@ -70,6 +55,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
   const [apps, setApps] = useState<readonly DiscoveredApp[]>([]);
   const [claims, setClaims] = useState<Record<string, ClaimedApp>>({});
   const [releases, setReleases] = useState<Record<string, readonly PublisherRelease[]>>({});
+  const [initialSyncId, setInitialSyncId] = useState<string | null>(null);
   const [manualMint, setManualMint] = useState("");
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("apps");
   const [profile, setProfile] = useState<ProfileResponse | null>(null);
@@ -108,6 +94,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
       setApps([]);
       setClaims({});
       setReleases({});
+      setInitialSyncId(null);
       setProfile(null);
       setSelectedAppMint(null);
       setRevokingAppMint(null);
@@ -167,15 +154,22 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
     setStatus(message);
   };
 
-  const validatingAppIds = useMemo(() => Object.entries(releases)
-    .filter(([, appReleases]) => appReleases.some((release) => release.validation_status === "validating_binary"))
-    .map(([appId]) => appId)
-    .sort()
-    .join(","), [releases]);
+  // The consent response arrives before the first sync. Poll briefly for discovery,
+  // then only while the validator is working.
+  useEffect(() => {
+    if (!initialSyncId) return;
+    const timer = window.setTimeout(() => setInitialSyncId(null), 60_000);
+    return () => window.clearTimeout(timer);
+  }, [initialSyncId]);
+
+  const watchedAppIds = useMemo(() => Object.values(claims)
+    .filter((app) => app.consented && (app.id === initialSyncId ||
+      releases[app.id]?.some((release) => release.validation_status === "validating_binary")))
+    .map((app) => app.id).sort().join(","), [claims, initialSyncId, releases]);
 
   useEffect(() => {
-    if (!validatingAppIds) return;
-    const appIds = validatingAppIds.split(",");
+    if (!watchedAppIds || busy) return;
+    const appIds = watchedAppIds.split(",");
     let active = true;
     const timer = window.setInterval(() => {
       void Promise.all(appIds.map(async (appId) => {
@@ -189,7 +183,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
       active = false;
       window.clearInterval(timer);
     };
-  }, [validatingAppIds]);
+  }, [busy, watchedAppIds]);
 
   const connect = (wallet: CompatibleWallet) => run(async () => {
     closeWalletPicker();
@@ -245,7 +239,9 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
     setReleases(Object.fromEntries(releaseEntries));
     setActiveWallet(wallet);
     setAccount(nextAccount);
-    setWorkspaceView(existing.apps.length ? "apps" : "setup");
+    const target = existing.apps.find((app) => app.packageName === targetPackage);
+    if (target) openManage(target.appMint);
+    else setWorkspaceView(targetPackage || !existing.apps.length ? "setup" : "apps");
   });
 
   const requestConnection = () => {
@@ -282,13 +278,12 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
       ...app,
       consentStatus: null,
       distributionEnabled: false,
-      releasePolicy: "manual",
       releaseCount: 0,
       publisherLinks: { ...EMPTY_PUBLISHER_LINKS }
     } }));
     setManualMint("");
     openManage(app.appMint);
-    notify(`${app.name} was added. Choose its distribution and store settings next.`);
+    notify(`${app.name} was added. Review the terms to authorize distribution.`);
   });
 
   const claimMint = async () => {
@@ -308,27 +303,28 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
     setWorkspaceView("manage");
   }
 
-  const consent = (candidate: ClaimedApp, consentPolicy: ReleasePolicy = candidate.releasePolicy ?? "manual") => run(async () => {
+  const consent = (candidate: ClaimedApp) => run(async () => {
     if (!activeWallet || !account) throw new Error("Reconnect the signing wallet.");
-    const wasRevoked = candidate.consentStatus === "revoked";
-    const challenge = await api<{ challengeId: string; message: string }>(`/api/v1/publisher/apps/${candidate.id}/consent/challenge`, mutation({ releasePolicy: consentPolicy }));
+    const generation = authenticationGeneration.current;
+    const challenge = await api<{ challengeId: string; message: string }>(`/api/v1/publisher/apps/${candidate.id}/consent/challenge`, mutation({ releasePolicy: "automatic" }));
+    if (generation !== authenticationGeneration.current) return;
     const signature = await signExact(activeWallet, account, challenge.message);
+    if (generation !== authenticationGeneration.current) return;
     await api(`/api/v1/publisher/apps/${candidate.id}/consent`, mutation({
       challengeId: challenge.challengeId,
       signature,
-      releasePolicy: consentPolicy
+      releasePolicy: "automatic"
     }));
+    if (generation !== authenticationGeneration.current) return;
     setClaims((current) => ({ ...current, [candidate.appMint]: {
       ...candidate,
       consented: true,
       consentStatus: "active",
       distributionEnabled: true,
-      releasePolicy: consentPolicy
+      releasePolicy: "automatic"
     } }));
-    await refreshReleases(candidate.id);
-    notify(wasRevoked
-      ? `${candidate.name} is available on Dapport again.`
-      : `Environment-bound ${consentPolicy} distribution consent is active for ${candidate.name}.`);
+    setInitialSyncId(candidate.id);
+    notify(`Automatic distribution authorized for ${candidate.name}. Checking for releases…`);
   });
 
   const sync = (candidate: ClaimedApp) => run(async () => {
@@ -346,7 +342,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
     await refreshReleases(candidate.id);
     notify(result.status === "published"
       ? `${candidate.name} ${release.version_name} is published.`
-      : `Dapport is checking ${candidate.name} ${release.version_name}. Recent checks took 40–80 seconds; this page updates automatically.`);
+      : `Dapport is checking ${candidate.name} ${release.version_name}. This page updates automatically.`);
   });
 
   const revoke = (candidate: ClaimedApp) => run(async () => {
@@ -359,9 +355,10 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
     } }));
     setReleases((current) => ({
       ...current,
-      [candidate.id]: (current[candidate.id] ?? []).map((release) => ({ ...release, publication_status: "withdrawn" }))
+      [candidate.id]: (current[candidate.id] ?? []).map((release) => ({ ...release, is_live: false, publication_status: "withdrawn" }))
     }));
     setRevokingAppMint(null);
+    setInitialSyncId((current) => current === candidate.id ? null : current);
     notify(`${candidate.name} has been removed from Dapport. Existing installations are not affected.`);
   });
 
@@ -406,14 +403,14 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
   const publisherName = profile?.profile.displayName?.trim() || "Publisher";
   const selectedClaim = selectedAppMint ? claims[selectedAppMint] : undefined;
   const selectedReleases = selectedClaim ? releases[selectedClaim.id] ?? [] : [];
-  const selectedLiveRelease = selectedClaim ? publishedRelease(selectedClaim, selectedReleases) : undefined;
+  const selectedLiveRelease = selectedClaim ? releaseSummary(selectedClaim, selectedReleases).live : undefined;
   const latest = claimList
-    .flatMap((app) => (releases[app.id] ?? []).map((release) => ({ app, release })))
+    .flatMap((app) => (releases[app.id] ?? []).slice(0, 1).map((release) => ({ app, release })))
     .sort((left, right) => Date.parse(right.release.created_at) - Date.parse(left.release.created_at))[0];
 
   return (
     <>
-      {!account && <PublisherLanding onConnect={requestConnection} busy={busy} walletCount={wallets.length} triggerRef={walletPickerTrigger} />}
+      {!account && <PublisherLanding previewPackage={previewPackage} onConnect={requestConnection} busy={busy} walletCount={wallets.length} triggerRef={walletPickerTrigger} />}
 
       {walletPickerOpen && (
         <div
@@ -490,9 +487,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
                   <ul className={styles.appList}>
                     {claimList.map((app) => {
                       const appReleases = releases[app.id] ?? [];
-                      const liveRelease = publishedRelease(app, appReleases);
-                      const version = liveRelease ?? appReleases[0];
-                      const appStatus = appOverviewStatus(app, appReleases[0], liveRelease);
+                      const { latest: version, live, status: appStatus } = releaseSummary(app, appReleases);
                       return (
                         <li key={app.id} className={styles.appRow}>
                           <AppIcon key={app.iconUrl} url={app.iconUrl} />
@@ -503,6 +498,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
                           <div className={styles.appRelease}>
                             <span className={styles.appStatus} data-tone={appStatus.tone}>{appStatus.label}</span>
                             {version && <small>{versionLabel(version)}</small>}
+                            {live && live.id !== version?.id && <small>Live · {versionLabel(live)}</small>}
                           </div>
                           <button className={styles.manageApp} type="button" aria-label={`Manage app ${app.name}`} onClick={() => openManage(app.appMint)}>
                             Manage app <ArrowRight aria-hidden="true" />
@@ -523,7 +519,7 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
                     <h2 id="publisher-latest-release">Latest release</h2>
                     <div className={styles.latestDetails}>
                       <span className={styles.releaseIcon}><Cube aria-hidden="true" /></span>
-                      <p><strong>{latest.app.name}</strong><span>{versionLabel(latest.release)}</span><span>{releaseOverviewStatus(latest.app, latest.release).label}</span></p>
+                      <p><strong>{latest.app.name}</strong><span>{versionLabel(latest.release)}</span><span>{releaseStatus(latest.app, latest.release).label}</span></p>
                     </div>
                   </section>
                 )}
@@ -536,6 +532,9 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
                 <h1 className={styles.title} id="publisher-add-title" tabIndex={-1} ref={headingRef}>Add an app</h1>
                 <div className="panel publisher-step-panel" aria-busy={busy}>
                   <h2>Find your App NFT</h2>
+                  {targetPackage && !claimList.some((app) => app.packageName === targetPackage) && (
+                    <p className={styles.targetPackage}>Look for the App NFT matching <strong>{targetPackage}</strong>.</p>
+                  )}
                   <p className="muted">Discover the App NFTs this wallet can publish, or enter an App mint directly. Dapport verifies your publishing authority on Solana.</p>
                   <div className="control-row">
                     <button type="button" className={styles.primary} onClick={() => void discover()} disabled={busy}>Discover my apps</button>
@@ -588,21 +587,41 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
                     </div>
                   ) : null}
 
-                  <section className="publisher-manager-section" aria-labelledby={`distribution-${selectedClaim.id}`}>
+                  <DistributionEditor
+                    app={selectedClaim}
+                    termsVersion={termsVersion}
+                    disabled={busy}
+                    onConsent={() => void consent(selectedClaim)}
+                  />
+
+                  {selectedClaim.claimStatus === "verified" && selectedClaim.consentStatus !== "revoked" && <AppActivity appId={selectedClaim.id} />}
+
+                  {selectedClaim.consented && <section className="publisher-manager-section" aria-labelledby={`releases-${selectedClaim.id}`}>
                     <div className="publisher-manager-section-heading">
-                      <div><p className="step-label">Distribution</p><h2 id={`distribution-${selectedClaim.id}`}>Choose how releases reach Dapport.</h2></div>
-                      <span>{selectedClaim.consented ? "Allowed" : selectedClaim.consentStatus === "revoked" ? "Removed" : "Action needed"}</span>
+                      <div><p className="step-label">Releases</p><h2 id={`releases-${selectedClaim.id}`}>{selectedLiveRelease ? `Live · ${versionLabel(selectedLiveRelease)}` : "No version live yet"}</h2></div>
+                      <button type="button" className="secondary" onClick={() => void sync(selectedClaim)} disabled={busy}>Refresh releases</button>
                     </div>
-                    <p>Review the <a href="/publisher/distribution-terms" target="_blank" rel="noreferrer">distribution terms</a>, then sign an app-specific consent message. No transaction is sent.</p>
-                    <DistributionEditor
-                      key={`${selectedClaim.id}-${selectedClaim.releasePolicy}-${selectedClaim.consentStatus}`}
-                      app={selectedClaim}
-                      termsVersion={termsVersion}
-                      disabled={busy}
-                      onConsent={(nextPolicy) => void consent(selectedClaim, nextPolicy)}
-                      onSync={() => void sync(selectedClaim)}
-                    />
-                  </section>
+                    <div className="operation-list">
+                      {selectedReleases.map((release) => {
+                        const state = releaseStatus(selectedClaim, release);
+                        return (
+                          <div className="operation-row" key={release.id}>
+                            <div><strong>{versionLabel(release)}</strong><small>{state.label}{state.detail && ` · ${state.detail}`}</small></div>
+                            <div className="control-row compact">
+                              {release.validation_status === "validating_binary" && release.is_store_confirmed ? (
+                                <span className="validation-live" role="status">
+                                  <i aria-hidden="true" />
+                                  <span>Updating automatically</span>
+                                </span>
+                              ) : null}
+                              {state.action && <button type="button" onClick={() => void validateOrPublish(selectedClaim, release)} disabled={busy}>{state.action}</button>}
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {selectedReleases.length === 0 && <p className="muted" role="status">{initialSyncId === selectedClaim.id ? "Looking for releases…" : "No release found yet. Dapport checks periodically, or you can refresh now."}</p>}
+                    </div>
+                  </section>}
 
                   <section className="publisher-manager-section" aria-labelledby={`storefront-${selectedClaim.id}`}>
                     <div className="publisher-manager-section-heading">
@@ -614,31 +633,6 @@ export function PublisherClient({ termsVersion }: { termsVersion: string }) {
                       disabled={busy}
                       onSave={(category, genres, links) => void saveStorefront(selectedClaim, category, genres, links)}
                     />
-                  </section>
-
-                  <section className="publisher-manager-section" aria-labelledby={`releases-${selectedClaim.id}`}>
-                    <div className="publisher-manager-section-heading">
-                      <div><p className="step-label">Releases</p><h2 id={`releases-${selectedClaim.id}`}>APK checks and publication.</h2></div>
-                      <button type="button" className="secondary" onClick={() => void sync(selectedClaim)} disabled={busy || !selectedClaim.consented}>Refresh releases</button>
-                    </div>
-                    <p>Dapport checks the APK referenced by each Release NFT before it can be installed from the catalogue.</p>
-                    <div className="operation-list">
-                      {selectedReleases.map((release) => (
-                        <div className="operation-row" key={release.id}>
-                          <div><strong>{selectedClaim.name} {release.version_name}</strong><small>{releaseStatusLabel(release)}</small></div>
-                          <div className="control-row compact">
-                            {release.validation_status === "validating_binary" ? (
-                              <span className="validation-live" role="status">
-                                <i aria-hidden="true" />
-                                <span>Updating automatically</span>
-                              </span>
-                            ) : null}
-                            {releaseActionLabel(release) ? <button type="button" onClick={() => void validateOrPublish(selectedClaim, release)} disabled={busy || Boolean(release.quarantine_code)}>{releaseActionLabel(release)}</button> : null}
-                          </div>
-                        </div>
-                      ))}
-                      {selectedReleases.length === 0 ? <p className="muted">{selectedClaim.consented ? "No release loaded yet. Refresh releases to check again." : "Allow distribution before loading releases."}</p> : null}
-                    </div>
                   </section>
                 </article>
               </section>
@@ -662,90 +656,68 @@ function AppIcon({ url, compact = false }: { url: string | null; compact?: boole
   );
 }
 
-type OverviewStatus = { label: string; tone: "published" | "pending" | "warning" | "removed" };
-
-function appRestriction(app: ClaimedApp): OverviewStatus | undefined {
-  if (app.consentStatus === "revoked" || app.claimStatus === "revoked") return { label: "Removed", tone: "removed" };
-  if (app.claimStatus === "suspended") return { label: "Suspended", tone: "warning" };
-  if (app.claimStatus === "pending") return { label: "Claim pending", tone: "pending" };
-}
-
-function publishedRelease(app: ClaimedApp, releases: readonly PublisherRelease[]) {
-  if (!app.consented || !app.distributionEnabled || appRestriction(app)) return undefined;
-  return releases.find((release) => release.publication_status === "published" && release.validation_status !== "quarantined");
-}
-
-function appOverviewStatus(app: ClaimedApp, latest: PublisherRelease | undefined, live: PublisherRelease | undefined): OverviewStatus {
-  const restriction = appRestriction(app);
-  if (restriction) return restriction;
-  if (live) return { label: "Published", tone: "published" };
-  if (!app.consented) return { label: "Setup in progress", tone: "pending" };
-  if (!app.distributionEnabled) return { label: "Distribution paused", tone: "warning" };
-  if (!latest) return { label: "Awaiting release", tone: "pending" };
-  return releaseOverviewStatus(app, latest);
-}
-
-function releaseOverviewStatus(app: ClaimedApp, release: PublisherRelease): OverviewStatus {
-  if (release.publication_status === "withdrawn") return { label: "Removed", tone: "removed" };
-  const restriction = appRestriction(app);
-  if (restriction) return restriction;
-  if (release.publication_status === "ignored") return { label: "Ignored", tone: "pending" };
-  if (release.validation_status === "quarantined" || release.quarantine_code) return { label: "Blocked", tone: "warning" };
-  if (release.publication_status === "published") {
-    if (app.consented && app.distributionEnabled) return { label: "Published", tone: "published" };
-    return { label: "Distribution paused", tone: "warning" };
-  }
-  if (release.validation_status === "validating_binary") return { label: releaseStatusLabel(release), tone: "pending" };
-  if (release.validation_status === "server_binary_valid") return { label: "Ready to publish", tone: "pending" };
-  if (release.validation_status === "metadata_valid") {
-    return release.validation_failure_codes?.length
-      ? { label: "Checks need attention", tone: "warning" }
-      : { label: "Ready for checks", tone: "pending" };
-  }
-  return { label: "Unpublished", tone: "pending" };
-}
-
-function versionLabel(release: PublisherRelease): string {
-  return release.version_name ? `Version ${release.version_name}` : `Build ${release.version_code}`;
-}
-
-function DistributionEditor({
-  app,
-  termsVersion,
-  disabled,
-  onConsent,
-  onSync
-}: {
+function DistributionEditor({ app, termsVersion, disabled, onConsent }: {
   app: ClaimedApp;
   termsVersion: string;
   disabled: boolean;
-  onConsent: (policy: ReleasePolicy) => void;
-  onSync: () => void;
+  onConsent: () => void;
 }) {
-  const [policy, setPolicy] = useState<ReleasePolicy>(app.releasePolicy ?? "manual");
-  const policyChanged = app.consented && policy !== app.releasePolicy;
-  const actionLabel = app.consentStatus === "revoked"
-    ? "Review and reauthorize"
-    : policyChanged
-      ? "Review and update consent"
-      : app.consented
-        ? "Distribution active"
-        : "Review and allow distribution";
+  const manual = app.consented && app.releasePolicy === "manual";
+  const automatic = app.consented && app.releasePolicy === "automatic";
+  const title = app.claimStatus !== "verified" || (app.consented && !app.distributionEnabled)
+    ? releaseStatus(app, undefined).label
+    : manual ? "You publish each release manually" : automatic ? "Automatic distribution is on" : "Authorize automatic distribution";
+  return (
+    <section className="publisher-manager-section" aria-labelledby={`distribution-${app.id}`}>
+      <div className="publisher-manager-section-heading">
+        <div><p className="step-label">Distribution</p><h2 id={`distribution-${app.id}`}>{title}</h2></div>
+      </div>
+      <p>{manual && "You can keep publishing manually or sign a new authorization. "}With automatic distribution, Dapport publishes current and future versions only after confirming each version in the official Solana Mobile dApp Store and checking its metadata and APK.</p>
+      <p>You can revoke permission at any time with <strong>Remove</strong>. <a href="/publisher/distribution-terms" target="_blank" rel="noreferrer">Distribution terms</a> ({termsVersion})</p>
+      {!automatic && app.claimStatus === "verified" && (
+        <div className="control-row compact">
+          <button type="button" className={styles.primary} onClick={onConsent} disabled={disabled}>
+            {manual ? "Switch to automatic distribution" : app.consentStatus === "revoked" ? "Reauthorize automatic distribution" : "Sign to authorize distribution"}
+          </button>
+          <small className="muted">One wallet signature for this app. No transaction or fee.</small>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function AppActivity({ appId }: { appId: string }) {
+  const [stats, setStats] = useState<PublisherStats | "unavailable" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void api(`/api/v1/publisher/apps/${encodeURIComponent(appId)}/stats`, { signal: controller.signal })
+      .then((body) => {
+        if (!controller.signal.aborted) setStats(publisherStatsSchema.parse(body));
+      })
+      .catch(() => { if (!controller.signal.aborted) setStats("unavailable"); });
+    return () => controller.abort();
+  }, [appId, attempt]);
 
   return (
-    <div className="publisher-distribution-editor">
-      <label>Release policy
-        <select value={policy} onChange={(event) => setPolicy(event.target.value as ReleasePolicy)} disabled={disabled}>
-          <option value="manual">I publish each release manually</option>
-          <option value="automatic">Publish automatically after Dapport checks pass</option>
-        </select>
-      </label>
-      <small className="publisher-terms-version">Terms: {termsVersion}</small>
-      <div className="control-row compact">
-        <button type="button" className={styles.primary} onClick={() => onConsent(policy)} disabled={disabled || (app.consented && !policyChanged)}>{actionLabel}</button>
-        <button type="button" className="secondary" onClick={onSync} disabled={disabled || !app.consented}>Find latest releases</button>
-      </div>
-    </div>
+    <section className={`publisher-manager-section ${styles.activity}`} aria-labelledby="publisher-activity" aria-busy={!stats}>
+      <h2 id="publisher-activity">App activity</h2>
+      {!stats ? <p role="status">Loading activity…</p> : stats === "unavailable" ? (
+        <div className="control-row compact">
+          <p role="status">Activity is temporarily unavailable.</p>
+          <button type="button" onClick={() => { setStats(null); setAttempt(attempt + 1); }}>Try again</button>
+        </div>
+      ) : (
+        <>
+          <dl>
+            <div><dt>Active requests</dt><dd>{stats.requests.toLocaleString("en-US")}</dd></div>
+            <div><dt>Page views</dt><dd>{stats.views.toLocaleString("en-US")}</dd></div>
+            <div><dt>Install flow opens</dt><dd>{stats.installIntents.toLocaleString("en-US")}</dd></div>
+          </dl>
+          <p>Requests include web and Android. Views and opens count web events since tracking began, including repeat visits. Opening the install flow does not confirm installation.</p>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -901,50 +873,6 @@ function categoryLabel(category: CatalogCategory): string {
     other: "Other"
   };
   return labels[category];
-}
-
-function releaseActionLabel(release: PublisherRelease): string | null {
-  if (release.quarantine_code || release.publication_status === "published" || release.publication_status === "withdrawn" || release.publication_status === "ignored") return null;
-  if (release.validation_status === "metadata_valid") return "Run Dapport checks";
-  if (release.validation_status === "server_binary_valid") return "Publish release";
-  return null;
-}
-
-function releaseStatusLabel(release: PublisherRelease): string {
-  if (release.quarantine_code) return `Blocked · ${release.quarantine_code.replaceAll("_", " ")}`;
-  if (release.publication_status === "withdrawn") return "Removed from the catalogue";
-  if (release.publication_status === "ignored") return "Ignored by publisher";
-  if (release.publication_status === "published") return "Published in the production catalogue";
-  if (release.validation_status === "validating_binary") {
-    return release.validation_run_status === "queued" ? "Queued for APK checks" : "APK checks in progress";
-  }
-  if (release.validation_status === "server_binary_valid") return "Dapport checks passed · ready to publish";
-  if (release.validation_status === "metadata_valid" && release.validation_failure_codes?.length) {
-    return `Checks need attention · ${validationFailureLabel(release.validation_failure_codes[0] ?? "VALIDATION_FAILED")}`;
-  }
-  if (release.validation_status === "metadata_valid") return "Ready for Dapport checks";
-  return `${release.validation_status.replaceAll("_", " ")} · ${release.publication_status.replaceAll("_", " ")}`;
-}
-
-function validationFailureLabel(code: string): string {
-  const labels: Record<string, string> = {
-    APK_ADDRESS_UNSAFE: "download address is not public",
-    APK_CERTIFICATE_MISMATCH: "signing certificate does not match",
-    APK_DOWNLOAD_HTTP: "APK could not be downloaded",
-    APK_HASH_MISMATCH: "file hash does not match",
-    APK_MANIFEST_INVALID: "Android manifest could not be read",
-    APK_PACKAGE_MISMATCH: "package name does not match",
-    APK_PERMISSIONS_MISMATCH: "permissions do not match",
-    APK_SIGNATURE_INVALID: "APK signature is invalid",
-    APK_SIZE_MISMATCH: "file size does not match",
-    APK_VERSION_MISMATCH: "version does not match",
-    MANIFEST_INVALID: "release check could not start",
-    VALIDATOR_DISPATCH_FAILED: "checks could not start; please retry",
-    VALIDATOR_RUNNER_FAILED: "validation service could not complete the checks; please retry",
-    VALIDATOR_TIMEOUT: "checks timed out; please retry",
-    VALIDATOR_INTERNAL_ERROR: "temporary validation error"
-  };
-  return labels[code] ?? code.toLowerCase().replaceAll("_", " ");
 }
 
 function genreLabel(genre: GameGenre): string {

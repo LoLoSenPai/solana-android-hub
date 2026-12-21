@@ -328,6 +328,7 @@ div.studio .addApp {
   display: grid;
   gap: .25rem;
   min-width: 0;
+  max-width: 16rem;
 }
 
 .appStatus {
@@ -462,9 +463,45 @@ div.studio .back {
   line-height: 1.1;
 }
 
-.subview :global(.publisher-distribution-editor) select {
-  width: 100%;
-  min-width: 0;
+.subview :global(.publisher-manager-section) {
+  overflow-wrap: anywhere;
+}
+
+.targetPackage { overflow-wrap: anywhere; }
+
+.activity h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  letter-spacing: -.02em;
+}
+
+.activity dl {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 0;
+}
+
+.activity dt {
+  color: #b5c5d9;
+  font-size: .86rem;
+}
+
+.activity dd {
+  margin: .25rem 0 0;
+  color: var(--studio-accent);
+  font-size: clamp(1.45rem, 3vw, 2rem);
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+
+.subview .activity > p { font-size: .82rem; }
+
+@media (max-width: 32rem) {
+  .activity dl { grid-template-columns: minmax(0, 1fr); gap: .55rem; }
+  .activity dl div { display: flex; justify-content: space-between; align-items: baseline; gap: .5rem; }
+  .activity dd { margin: 0; font-size: 1.15rem; }
 }
 
 .setupHelp {

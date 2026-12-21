@@ -1,12 +1,15 @@
 "use client";
 
+import Form from "next/form";
 import Image from "next/image";
 import Link from "next/link";
-import { useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { Wallet } from "@phosphor-icons/react/dist/csr/Wallet";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import artwork from "../../public/publisher-hero.webp";
+import { appHref } from "../catalog/catalog-links";
+import { loadListingPreview, type ListingPreview } from "./publisher-preview";
 import styles from "./PublisherLanding.module.css";
 
 const steps = [
@@ -20,18 +23,19 @@ const steps = [
   },
   {
     title: "Authorize distribution",
-    text: "Review the terms and sign consent for this app. Choose whether future releases that pass Dapport’s checks go live automatically or wait for you to publish them."
+    text: "Sign once for this app. Current and future releases go live automatically once Dapport confirms the version in the Solana Mobile dApp Store and checks the APK."
   },
 ];
 
 type LandingProps = {
+  previewPackage: string;
   busy?: boolean;
   walletCount?: number;
   onConnect?: () => void;
   triggerRef?: Ref<HTMLButtonElement>;
 };
 
-export function PublisherLanding({ busy = false, walletCount = 0, onConnect, triggerRef }: LandingProps) {
+export function PublisherLanding({ previewPackage, busy = false, walletCount = 0, onConnect, triggerRef }: LandingProps) {
   const [activeStep, setActiveStep] = useState(0);
   const [help, setHelp] = useState<"wallet" | "mint">("wallet");
   const helpDialog = useRef<HTMLDialogElement>(null);
@@ -86,9 +90,22 @@ export function PublisherLanding({ busy = false, walletCount = 0, onConnect, tri
               </p>
             )}
           </div>
-          <div className={styles.art}>
-            <Image src={artwork} alt="" fill preload sizes="(max-width: 760px) 94vw, 48vw" />
-          </div>
+          <section className={styles.preview} aria-label="Listing preview">
+            <Form action="/publisher" scroll={false} className={styles.lookup}>
+              <label htmlFor="preview-package">Preview your listing before connecting</label>
+              <div>
+                <input key={previewPackage} id="preview-package" name="package" defaultValue={previewPackage}
+                  aria-label="Android package name" placeholder="Android package, e.g. com.example.app"
+                  autoCapitalize="none" autoComplete="off" spellCheck={false} maxLength={255} required />
+                <button type="submit" disabled={busy}>Preview <ArrowRight aria-hidden="true" /></button>
+              </div>
+            </Form>
+            {previewPackage ? <PackagePreview key={previewPackage} packageName={previewPackage} /> : (
+              <div className={styles.art}>
+                <Image src={artwork} alt="" fill preload sizes="(max-width: 760px) 94vw, 48vw" />
+              </div>
+            )}
+          </section>
         </div>
       </section>
 
@@ -142,6 +159,46 @@ export function PublisherLanding({ busy = false, walletCount = 0, onConnect, tri
           )}
         </div>
       </dialog>
+    </div>
+  );
+}
+
+function PackagePreview({ packageName }: { packageName: string }) {
+  const [result, setResult] = useState<ListingPreview | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    void loadListingPreview(packageName, controller.signal).then((preview) => {
+      if (!controller.signal.aborted) setResult(preview);
+    });
+    return () => controller.abort();
+  }, [packageName, attempt]);
+
+  return (
+    <div role="status" aria-busy={!result} className={styles.result}>
+      {!result && <p>Looking up this package…</p>}
+      {result?.kind === "invalid" && <p>Enter an Android package name such as com.example.app.</p>}
+      {result?.kind === "unavailable" && (
+        <p>We couldn’t check this package. <button type="button" onClick={() => { setResult(null); setAttempt(attempt + 1); }}>Try again</button></p>
+      )}
+      {result?.kind === "missing" && <p>No exact match for <strong>{packageName}</strong>. Check the spelling or connect your wallet to find your App NFT.</p>}
+      {(result?.kind === "live" || result?.kind === "requested") && (
+        <>
+          <div className={styles.previewIdentity}>
+            <span aria-hidden="true">{Array.from(result.name.trim())[0]?.toUpperCase()}</span>
+            <div>
+              <h2>{result.name}</h2>
+              {result.publisher && <p>{result.publisher}</p>}
+              <small>{packageName}</small>
+            </div>
+          </div>
+          {result.kind === "live" ? (
+            <Link href={appHref(result.slug)}>View live listing <ArrowRight aria-hidden="true" /></Link>
+          ) : (
+            <p><strong>{result.count.toLocaleString("en-US")} listing {result.count === 1 ? "request" : "requests"}</strong> · Preview only. Connect the publisher wallet to verify this app.</p>
+          )}
+        </>
+      )}
     </div>
   );
 }

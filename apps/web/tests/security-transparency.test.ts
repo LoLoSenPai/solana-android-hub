@@ -8,7 +8,11 @@ describe("public security and transparency surface", () => {
     expect(page).toContain("no root access, wallet, seed phrase or wallet transaction");
     expect(page).toContain("Android asks for your confirmation before every Dapport installation or update");
     expect(page).toContain("public Solana Mobile publishing format");
-    expect(page).toContain("do not audit an app’s code, guarantee its safety, assess an investment or indicate Solana Mobile approval");
+    expect(page).toContain("does not operate or endorse Dapport");
+    expect(page).toContain("confirms the version in the Solana Mobile dApp Store and checks the APK");
+    expect(page).toContain("remove a request from the same browser or phone");
+    expect(page).toContain("the last confirmed version may still be available");
+    expect(page).toContain("do not audit an app’s code, guarantee its safety or assess an investment");
     expect(page).toContain("QUERY_ALL_PACKAGES");
     expect(page).toContain("installed-app inventory stays on your device");
   });

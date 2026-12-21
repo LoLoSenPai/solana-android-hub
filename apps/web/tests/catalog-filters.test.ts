@@ -1,8 +1,8 @@
 import type { CatalogAppDto } from "@hub/api-client";
 import { CATALOG_CATEGORIES } from "@hub/api-client";
 import { describe, expect, it } from "vitest";
-import { filterCatalogApps } from "../app/catalog/catalog-filters";
-import { catalogListings } from "../app/catalog/catalog-listings";
+import { discoveryThemes, filterCatalogApps } from "../app/catalog/catalog-filters";
+import { toCatalogListing } from "../app/catalog/catalog-listings";
 import { CATEGORIES } from "../app/components/catalog-config";
 
 const puzzle = app("puzzle", "games", ["puzzle"], "2026-08-09T00:00:00.000Z");
@@ -41,7 +41,25 @@ describe("web catalogue filters", () => {
     }
   });
 
-  it("keeps the artwork and status of an earlier approved release in the approved channel", () => {
+  it("offers only populated themes that narrow the catalogue and match the actual filters", () => {
+    expect(discoveryThemes([puzzle])).toEqual([]);
+    const apps = [puzzle, wallet, strategy];
+    const themes = discoveryThemes(apps);
+    expect(themes.map(theme => theme.label)).toEqual(["Puzzle games", "Manage your wallet", "Strategy games"]);
+    for (const theme of themes) {
+      expect(filterCatalogApps(apps, { ...theme, genre: theme.genre || "all", query: "", sort: "recent" })).toHaveLength(theme.count);
+    }
+  });
+
+  it("links requests to the release package and only previews a distinct still from the listing", () => {
+    const screenshots = ["https://example.com/trailer.mp4", "https://example.com/hero.jpg", "https://example.com/play.jpg"];
+    expect(toCatalogListing({ ...puzzle, screenshots })).toMatchObject({
+      packageName: "com.example.puzzle", coverUrl: screenshots[1], previewUrl: screenshots[2]
+    });
+    expect(toCatalogListing(puzzle).previewUrl).toBeNull();
+  });
+
+  it("keeps the artwork and status of the selected confirmed release", () => {
     const approved = {
       ...puzzle,
       bannerUrl: "https://example.com/approved.jpg",
@@ -51,9 +69,8 @@ describe("web catalogue filters", () => {
         trust: { ...puzzle.latestRelease.trust, solanaMobileApproval: "verified_approved" as const }
       }
     };
-    const channels = catalogListings({ trusted: [puzzle], approved: [approved] });
-    expect(channels.trusted[0]).toMatchObject({ coverUrl: null, visibility: "unknown" });
-    expect(channels.approved[0]).toMatchObject({ coverUrl: approved.bannerUrl, visibility: "visible" });
+    expect(toCatalogListing(puzzle)).toMatchObject({ coverUrl: null, checked: false });
+    expect(toCatalogListing(approved)).toMatchObject({ coverUrl: approved.bannerUrl, checked: true });
   });
 });
 

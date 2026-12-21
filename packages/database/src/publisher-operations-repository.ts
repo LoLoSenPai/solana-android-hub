@@ -70,17 +70,32 @@ export class PublisherOperationsRepository {
       id: string; release_mint: string; version_name: string; version_code: string; validation_status: string;
       publication_status: string; quarantine_code: string | null; created_at: Date;
       validation_run_status: string | null; validation_failure_codes: string[];
+      is_store_confirmed: boolean; is_live: boolean;
     }[]>`
       select r.id, r.release_mint, r.version_name, r.version_code::text, r.validation_status,
+        approval.id is not null and not coalesce(approval.evidence @> '{"retained":true}',false) as is_store_confirmed,
+        coalesce(approval.id is not null and r.publication_status = 'published'
+          and r.validation_status = 'server_binary_valid' and r.quarantine_code is null
+          and a.distribution_enabled and a.claim_status = 'verified' and a.revoked_at is null and a.suspended_at is null
+          and not exists (
+            select 1 from hub.releases newer join hub.release_approvals proof on proof.release_id = newer.id
+            where newer.app_id = r.app_id and newer.version_code > r.version_code
+              and newer.publication_status = 'published' and newer.validation_status = 'server_binary_valid'
+              and newer.quarantine_code is null and proof.source = 'official_provider'
+              and proof.status = 'verified_approved' and proof.superseded_at is null
+          ), false) as is_live,
         r.publication_status, r.quarantine_code, r.discovered_at as created_at,
         validation.status as validation_run_status, coalesce(validation.failure_codes, array[]::text[]) as validation_failure_codes
       from hub.releases r join hub.apps a on a.id = r.app_id
+      left join hub.release_approvals approval on approval.release_id = r.id and approval.source = 'official_provider'
+        and approval.status = 'verified_approved' and approval.superseded_at is null
       left join lateral (
         select status, failure_codes from hub.release_validation_runs
         where release_id = r.id and stage = 'binary'
         order by created_at desc limit 1
       ) validation on true
       where r.app_id = ${appId} and a.publisher_id = ${publisherId}
+        and r.quarantine_code is distinct from 'listing_revision'
       order by r.version_code desc
     `;
   }

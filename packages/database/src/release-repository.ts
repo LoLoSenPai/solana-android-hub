@@ -45,6 +45,10 @@ export class ReleaseRepository {
     leaseOwner: string;
   }): Promise<AcquiredSyncJob | null> {
     return this.sql.begin(async (tx) => {
+      await tx`
+        update hub.sync_jobs set status = 'failed', error_code = 'SYNC_LEASE_EXPIRED', completed_at = now(), lease_expires_at = null
+        where app_id = ${input.appId} and status = 'running' and lease_expires_at < now() - interval '5 minutes'
+      `;
       const [job] = await tx<{ id: string }[]>`
         insert into hub.sync_jobs (app_id, kind)
         values (${input.appId}, ${input.kind})
@@ -120,9 +124,16 @@ export class ReleaseRepository {
     });
   }
 
-  public async countReleases(appId: string): Promise<number> {
-    const [row] = await this.sql<{ count: string }[]>`select count(*)::text as count from hub.releases where app_id = ${appId}`;
-    return Number(row?.count ?? 0);
+  public async listReleaseMints(appId: string): Promise<string[]> {
+    // Preserve the actual binary, including one incorrectly quarantined after
+    // an older build encountered a listing-only revision.
+    const rows = await this.sql<{ release_mint: string }[]>`
+      select r.release_mint from hub.releases r where app_id = ${appId}
+      order by (r.publication_status = 'published') desc,
+        exists (select 1 from hub.release_validation_runs v where v.release_id = r.id and v.stage = 'binary' and v.status = 'succeeded') desc,
+        r.discovered_at, r.id
+    `;
+    return rows.map(({ release_mint }) => release_mint);
   }
 
   public async findLatestOfficialStoreRating(appId: string): Promise<OfficialStoreRatingSnapshot | null> {
@@ -169,6 +180,7 @@ export class ReleaseRepository {
     versionCode: bigint | null;
     sourceReference: string;
     evidence: unknown;
+    environment?: AppEnvironment;
   }): Promise<OfficialApprovalReconciliation> {
     const serializedEvidence: JSONValue = parseJsonValue(JSON.stringify(input.evidence));
     return this.sql.begin(async (tx) => {
@@ -178,6 +190,24 @@ export class ReleaseRepository {
       `;
       if (!app) throw new Error("APP_NOT_FOUND");
       if (app.package_name !== input.packageName) throw new Error("OFFICIAL_APPROVAL_PACKAGE_MISMATCH");
+
+      // Do not mistake a cached empty result for two independent observations.
+      if (input.versionCode === null) {
+        const [prior] = await tx<{ confirmed: boolean }[]>`
+          select exists (
+            select 1 from hub.sync_jobs j
+            where j.app_id = ${input.appId}
+              and j.result #>> '{officialApproval,status}' = 'not_visible'
+              and j.result #>> '{officialApproval,sourceReference}' = ${input.sourceReference}
+              and j.completed_at between now() - interval '24 hours' and now() - interval '10 minutes'
+              and not exists (
+                select 1 from hub.sync_jobs later where later.app_id = j.app_id and later.completed_at > j.completed_at
+                  and later.result #>> '{officialApproval,status}' in ('verified', 'release_not_found')
+              )
+          ) as confirmed
+        `;
+        if (!prior?.confirmed) return "not_visible";
+      }
 
       const currentOfficial = await tx<{ release_id: string }[]>`
         select approval.release_id
@@ -195,49 +225,56 @@ export class ReleaseRepository {
         where app_id = ${input.appId}
           and package_name = ${input.packageName}
           and version_code = ${input.versionCode.toString()}
-          and validation_status <> 'quarantined'
+          and validation_status <> 'quarantined' and quarantine_code is null
         order by discovered_at desc
         limit 2
         for update
       `;
       const target = candidates.length === 1 ? candidates[0] : undefined;
-      const targetAlreadyCurrent = target !== undefined
-        && currentOfficial.length === 1
-        && currentOfficial[0]?.release_id === target.id;
-
-      if (targetAlreadyCurrent) {
-        await tx`
-          update hub.release_approvals
-          set source_reference = ${input.sourceReference}, evidence = ${tx.json(serializedEvidence)}, verified_at = now()
-          where release_id = ${target.id} and source = 'official_provider' and superseded_at is null
-        `;
-        return "verified";
-      }
-
-      await tx`
-        update hub.release_approvals approval
-        set superseded_at = now()
-        from hub.releases release
-        where release.id = approval.release_id
-          and release.app_id = ${input.appId}
-          and approval.source = 'official_provider'
-          and approval.superseded_at is null
-      `;
-
       if (target) {
+        if (currentOfficial.some((entry) => entry.release_id === target.id)) {
+          await tx`
+            update hub.release_approvals
+            set source_reference = ${input.sourceReference}, evidence = ${tx.json(serializedEvidence)}, verified_at = now()
+            where release_id = ${target.id} and source = 'official_provider' and superseded_at is null
+          `;
+        } else {
+          await tx`update hub.release_approvals set superseded_at = now() where release_id = ${target.id} and superseded_at is null`;
+          await tx`
+            insert into hub.release_approvals (release_id, status, source, source_reference, evidence, verified_at)
+            values (${target.id}, 'verified_approved', 'official_provider', ${input.sourceReference}, ${tx.json(serializedEvidence)}, now())
+          `;
+          await tx`update hub.releases set updated_at = now() where id = ${target.id}`;
+        }
+        // The APK callback may have arrived hours before the store listing.
         await tx`
-          update hub.release_approvals
-          set superseded_at = now()
-          where release_id = ${target.id} and superseded_at is null
-        `;
-        await tx`
-          insert into hub.release_approvals (release_id, status, source, source_reference, evidence, verified_at)
-          values (${target.id}, 'verified_approved', 'official_provider', ${input.sourceReference}, ${tx.json(serializedEvidence)}, now())
+          update hub.releases r set publication_status = 'published', published_at = coalesce(r.published_at, now()), updated_at = now()
+          from hub.apps a join hub.distribution_consents dc on dc.app_id = a.id
+          where r.id = ${target.id} and r.app_id = a.id and r.validation_status = 'server_binary_valid'
+            and r.publication_status in ('unpublished','preview') and r.quarantine_code is null
+            and a.claim_status = 'verified' and a.distribution_enabled and a.suspended_at is null and a.revoked_at is null
+            and a.release_policy = 'automatic' and dc.release_policy = 'automatic' and dc.status = 'active'
+            and dc.environment = ${input.environment ?? "production"}::hub.app_environment and dc.superseded_at is null
         `;
       }
-
-      if (currentOfficial.length > 0 || target) {
-        await tx`update hub.releases set updated_at = now() where app_id = ${input.appId}`;
+      if (currentOfficial.some((entry) => entry.release_id !== target?.id)) {
+        // Keep only an already published, previously confirmed version while
+        // a higher version awaits validation or an existing manual publisher.
+        await tx`
+          with keep as (
+            select r.id from hub.releases r join hub.release_approvals proof on proof.release_id = r.id
+            where r.app_id = ${input.appId} and r.version_code <= ${input.versionCode?.toString() ?? null}::bigint
+              and proof.source = 'official_provider' and proof.status = 'verified_approved' and proof.superseded_at is null
+              and r.validation_status = 'server_binary_valid' and r.publication_status = 'published' and r.quarantine_code is null
+            order by r.version_code desc limit 1
+          )
+          update hub.release_approvals proof
+          set superseded_at = case when r.id in (select id from keep) then null else now() end,
+              evidence = case when r.id in (select id from keep) then proof.evidence || '{"retained":true}'::jsonb else proof.evidence end
+          from hub.releases r
+          where r.app_id = ${input.appId} and proof.release_id = r.id and proof.source = 'official_provider'
+            and proof.superseded_at is null and r.id is distinct from ${target?.id ?? null}::uuid
+        `;
       }
       if (input.versionCode === null) return "not_visible";
       return target ? "verified" : "release_not_found";
@@ -285,11 +322,15 @@ export class ReleaseRepository {
     environment: AppEnvironment;
     previewAllowed: boolean;
     initialBackfill: boolean;
+    listingMints?: readonly string[];
+    conflict?: boolean;
   }): Promise<SavedRelease> {
     return this.sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${input.releaseMint}))`;
       const [existing] = await tx<{
         id: string;
+        app_id: string;
+        unchanged: boolean;
         package_name: string;
         version_code: string;
         apk_sha256: string;
@@ -298,11 +339,17 @@ export class ReleaseRepository {
         publication_status: SavedRelease["publicationStatus"] | "published" | "ignored" | "withdrawn";
         quarantine_code: string | null;
       }[]>`
-        select id, package_name, version_code::text, apk_sha256, certificate_sha256, validation_status, publication_status, quarantine_code
+        select id, app_id, package_name, version_code::text, apk_sha256, certificate_sha256, validation_status, publication_status, quarantine_code,
+          source_snapshot -> 'releaseMetadata' = (${input.sourceSnapshotJson}::text::jsonb -> 'releaseMetadata')
+            and source_snapshot -> 'storefront' = (${input.sourceSnapshotJson}::text::jsonb -> 'storefront') as unchanged
         from hub.releases where release_mint = ${input.releaseMint} for update
       `;
 
+      if (existing && existing.app_id !== input.app.id) throw new Error("RELEASE_APP_MISMATCH");
       let quarantineCode: string | null = null;
+      if (existing?.quarantine_code && existing.quarantine_code !== "duplicate_binary_identity") {
+        quarantineCode = existing.quarantine_code;
+      }
       if (input.normalized.packageName !== input.app.packageName) quarantineCode = "package_changed";
       if (existing && (existing.package_name !== input.normalized.packageName || existing.version_code !== input.normalized.versionCode.toString() ||
         existing.apk_sha256 !== input.normalized.apkSha256 || existing.certificate_sha256 !== input.normalized.certificateSha256)) {
@@ -312,19 +359,43 @@ export class ReleaseRepository {
       const [highest] = await tx<{ version_code: string; certificate_sha256: string }[]>`
         select version_code::text, certificate_sha256 from hub.releases
         where app_id = ${input.app.id} and release_mint <> ${input.releaseMint} and validation_status <> 'quarantined'
-        order by version_code desc limit 1
+        order by hub.releases.version_code desc limit 1
       `;
       if (!quarantineCode && highest && highest.certificate_sha256 !== input.normalized.certificateSha256) quarantineCode = "certificate_changed";
       if (!quarantineCode && !existing && !input.initialBackfill && highest
-        && input.normalized.versionCode <= BigInt(highest.version_code)) quarantineCode = "version_regression";
+        && input.normalized.versionCode < BigInt(highest.version_code)) quarantineCode = "version_regression";
 
-      const [duplicate] = await tx<{ id: string }[]>`
+      // Only collapse legacy duplicates re-verified in this same sync. Preserve
+      // their rows as provenance, never transfer a validator result to another APK.
+      if (!quarantineCode && existing && input.listingMints?.length) {
+        await tx`
+          update hub.releases set quarantine_code = 'listing_revision', quarantine_detail = ${input.releaseMint},
+            validation_status = 'quarantined', updated_at = now()
+          where app_id = ${input.app.id} and release_mint = any(${[...input.listingMints]}::text[])
+            and version_code = ${input.normalized.versionCode.toString()} and apk_sha256 = ${input.normalized.apkSha256}
+            and package_name = ${input.normalized.packageName} and certificate_sha256 = ${input.normalized.certificateSha256}
+            and apk_size = ${input.normalized.apkSize} and min_sdk = ${input.normalized.minSdk}
+            and quarantine_code in ('duplicate_binary_identity', 'version_regression') and publication_status <> 'published'
+        `;
+      }
+      const [collision] = await tx<{ id: string }[]>`
         select id from hub.releases
         where app_id = ${input.app.id} and release_mint <> ${input.releaseMint}
-          and apk_sha256 = ${input.normalized.apkSha256} and version_code = ${input.normalized.versionCode.toString()}
+          and version_code = ${input.normalized.versionCode.toString()}
+          and quarantine_code is distinct from 'listing_revision'
+          and (validation_status <> 'quarantined' or quarantine_code = 'duplicate_binary_identity')
         limit 1
       `;
-      if (!quarantineCode && duplicate) quarantineCode = "duplicate_binary_identity";
+      if (!quarantineCode && (collision || input.conflict)) quarantineCode = "conflicting_binary_identity";
+
+      // The verification slot changes on every pass. Only persist an actual
+      // metadata transition, keeping the previous immutable evidence otherwise.
+      if (existing?.unchanged && existing.quarantine_code === quarantineCode && existing.validation_status !== "discovered") {
+        return {
+          id: existing.id, releaseMint: input.releaseMint, validationStatus: existing.validation_status,
+          publicationStatus: existing.publication_status, quarantineCode
+        };
+      }
 
       const [successfulBinaryRun] = existing && !quarantineCode
         ? await tx<{ present: boolean }[]>`
@@ -390,11 +461,6 @@ export class ReleaseRepository {
           ${quarantineCode ? "failed" : "succeeded"}::hub.job_status, ${tx.json(expected)},
           ${tx.json(parseJsonValue(input.sourceSnapshotJson))},
           now(), ${quarantineCode ? [quarantineCode] : []})
-      `;
-      await tx`
-        update hub.apps set short_description = ${input.normalized.shortDescription}, description = ${input.normalized.description},
-          icon_uri = ${input.normalized.iconUri}, screenshots = ${tx.json([...input.normalized.screenshots])}, updated_at = now()
-        where id = ${input.app.id}
       `;
       return {
         id: release.id,

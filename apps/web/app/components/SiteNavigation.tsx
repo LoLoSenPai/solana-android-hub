@@ -1,17 +1,43 @@
 "use client";
 
+import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { List } from "@phosphor-icons/react/dist/csr/List";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { catalogUrl } from "../catalog/catalog-links";
 import styles from "./SiteNavigation.module.css";
 
 const sections = [
   { href: "/#apps", label: "Apps" },
   { href: "/publisher", label: "For publishers" }
 ] as const;
+
+function CatalogSearch() {
+  const query = useSearchParams().get("query") ?? "";
+  const search = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (search.current && search.current.value !== query) search.current.value = query;
+  }, [query]);
+
+  return (
+    <form className={styles.search} role="search" action="/#apps" onSubmit={(event) => {
+      event.preventDefault();
+      document.getElementById("apps")?.focus();
+    }}>
+      <MagnifyingGlass size={18} aria-hidden="true" />
+      <input id="catalog-search" ref={search} name="query" type="search" aria-label="Search apps"
+        placeholder="Search apps, games or publishers" autoComplete="off" maxLength={100}
+        defaultValue={query} onChange={(event) => {
+          // Native history keeps the catalogue in sync without a server request per keystroke.
+          history.replaceState(null, "", catalogUrl(location.href, { query: event.target.value }));
+        }} />
+    </form>
+  );
+}
 
 export function SiteNavigation() {
   const pathname = usePathname();
@@ -67,6 +93,7 @@ export function SiteNavigation() {
           FAQ<span className={styles.longLabel}>&nbsp;&amp; security</span>
         </Link>
       </nav>
+      {pathname === "/" && <CatalogSearch />}
       {onApp
         ? <a className={styles.help} href="#install">How to install</a>
         : <Link className={styles.download} href="/download" onNavigate={closeMenu}

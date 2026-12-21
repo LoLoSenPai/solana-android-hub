@@ -8,6 +8,7 @@ import {
 } from "@hub/solana";
 import { normalizeReleaseMetadata, type NormalizedReleaseMetadata } from "@hub/validation";
 import { shouldRequestAutomaticValidation } from "./automatic-validation";
+import { confirmedListing, groupReleases, storefront } from "./listing-revisions";
 import { database, hubConfig } from "./runtime";
 import { OfficialSolanaMobileApprovalProvider } from "./solana-mobile-approval-provider";
 import { expireStaleBinaryValidations, requestBinaryValidation } from "./validation-service";
@@ -23,7 +24,6 @@ interface VerifiedReleaseCandidate {
   normalized: NormalizedReleaseMetadata;
   evidence: Awaited<ReturnType<FinalizedMetadataVerifier["verifyRelease"]>>;
   sourceSnapshotJson: string;
-  sourceSnapshotHash: string;
 }
 
 export async function syncPublisherApp(
@@ -70,29 +70,58 @@ export async function syncPublisherApp(
           metadataUri: evidence.evidence.metadataUri,
           normalized,
           evidence,
-          sourceSnapshotJson,
-          sourceSnapshotHash: createHash("sha256").update(sourceSnapshotJson).digest("hex")
+          sourceSnapshotJson
         });
       } catch (error) {
         failures.push({ mint: candidate.mint, code: errorCode(error) });
       }
     }
 
-    const initialBackfill = await releaseRepository.countReleases(app.id) === 0;
+    const priorMints = await releaseRepository.listReleaseMints(app.id);
+    const groups = groupReleases(verified, priorMints);
     const releases: SavedRelease[] = [];
-    for (const candidate of verified.toSorted((left, right) => left.normalized.versionCode < right.normalized.versionCode ? -1 : 1)) {
+    for (const group of groups) {
+      const candidate = group[0]!;
+      let listing = candidate;
+      const conflict = groups.some((other) => other !== group && other[0]?.normalized.versionCode === candidate.normalized.versionCode);
+      if (!conflict && group.length > 1 && app.distributionEnabled) {
+        try {
+          const media = await approvalProvider.lookupListingMedia(app.packageName, candidate.normalized.versionCode);
+          if (media) {
+            const confirmed = confirmedListing(group, media);
+            if (!confirmed) {
+              failures.push({ mint: candidate.mint, code: "OFFICIAL_LISTING_UNRESOLVED" });
+              continue;
+            }
+            listing = confirmed;
+          } else {
+            // No evidence for changing an existing listing on this pass.
+            continue;
+          }
+        } catch {
+          failures.push({ mint: candidate.mint, code: "OFFICIAL_LISTING_UNAVAILABLE" });
+          continue;
+        }
+      }
+      const sourceSnapshotJson = canonicalJson({
+        ...JSON.parse(candidate.sourceSnapshotJson) as Record<string, unknown>,
+        storefront: storefront(listing),
+        ...(listing !== candidate ? { listingEvidence: JSON.parse(listing.sourceSnapshotJson) as unknown } : {})
+      });
       releases.push(await releaseRepository.saveMetadataValidRelease({
         app,
         releaseMint: candidate.mint,
         metadataUri: candidate.metadataUri,
-        sourceSnapshotJson: candidate.sourceSnapshotJson,
-        sourceSnapshotHash: candidate.sourceSnapshotHash,
+        sourceSnapshotJson,
+        sourceSnapshotHash: createHash("sha256").update(sourceSnapshotJson).digest("hex"),
+        listingMints: group.slice(1).map((item) => item.mint),
+        conflict,
         normalized: candidate.normalized,
         evidence: candidate.evidence.evidence,
         finalizedSlot: candidate.evidence.finalizedSlot,
         environment: hubConfig.appEnvironment,
         previewAllowed: hubConfig.allowedPreviewAppMints.has(app.appMint),
-        initialBackfill
+        initialBackfill: priorMints.length === 0
       }));
     }
     const officialApproval = app.distributionEnabled
@@ -150,6 +179,7 @@ async function reconcileOfficialApproval(appId: string, packageName: string): Pr
       appId,
       packageName,
       versionCode: lookup.status === "visible" ? lookup.versionCode : null,
+      environment: hubConfig.appEnvironment,
       sourceReference: lookup.sourceReference,
       evidence: {
         provider: "solana_mobile_dapp_store_graphql",
@@ -214,17 +244,23 @@ const authorityLossCodes = new Set([
   "TOKEN_METADATA_MINT_MISMATCH"
 ]);
 
-export async function syncDuePublisherApps(limit = 20, force = false) {
+export async function syncDuePublisherApps(limit = 60, force = false) {
+  const deadline = Date.now() + 225_000;
   await expireStaleBinaryValidations();
   const targets = await releaseRepository.listDueSyncTargets(hubConfig.appEnvironment, limit, force);
   const results: Array<{ appId: string; status: "completed" | "partial" | "failed" | "already_running"; issues?: readonly string[] }> = [];
-  for (const target of targets) {
+  async function processTarget(target: ScheduledSyncTarget) {
     try {
       const result = await syncPublisherApp(syncContext(target), target.appId, "scheduled");
-      results.push({ appId: target.appId, status: result.status, ...("issues" in result ? { issues: result.issues } : {}) });
+      return { appId: target.appId, status: result.status, ...("issues" in result ? { issues: result.issues } : {}) };
     } catch (error) {
-      results.push({ appId: target.appId, status: "failed", issues: [errorCode(error)] });
+      return { appId: target.appId, status: "failed" as const, issues: [errorCode(error)] };
     }
+  }
+  // Bound load on the RPC and the three database connections per instance.
+  // Unstarted targets stay due, so the oldest jobs lead the next cron pass.
+  for (let i = 0; i < targets.length && Date.now() < deadline; i += 3) {
+    results.push(...await Promise.all(targets.slice(i, i + 3).map(processTarget)));
   }
   return results;
 }

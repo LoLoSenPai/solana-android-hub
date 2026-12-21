@@ -8,7 +8,7 @@ export async function GET(request: Request, context: { params: Promise<{ appKey:
   const { appKey: appId } = await context.params;
   try {
     const releases = await listCatalogReleases(appId, channel);
-    return NextResponse.json({ releases, requestId: id }, { headers: { "cache-control": "public, max-age=30", "x-request-id": id } });
+    return NextResponse.json({ releases, requestId: id }, { headers: { "cache-control": "no-store", "x-request-id": id } });
   } catch {
     return apiError(500, "CATALOG_UNAVAILABLE", id, "The catalogue is temporarily unavailable.");
   }

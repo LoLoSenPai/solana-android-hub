@@ -43,13 +43,13 @@ const base: ReleaseCandidate = {
 };
 
 describe("catalog selection", () => {
-  it("selects the latest trusted release independently of approval", () => {
+  it("does not bypass official confirmation on the legacy trusted URL", () => {
     const latest = { ...base, id: "release-2", releaseMint: "release-mint-2", versionCode: 2n };
     expect(selectLatestRelease([base, latest], {
       environment: "production",
       channel: "trusted",
       allowedPreviewAppMints: new Set()
-    })?.versionCode).toBe(2n);
+    })).toBeUndefined();
   });
 
   it("filters approved releases independently", () => {

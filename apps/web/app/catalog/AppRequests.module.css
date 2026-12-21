@@ -1,0 +1,81 @@
+.requests {
+  margin-top: 24px;
+  padding-top: 10px;
+  border-top: 1px solid var(--da-stroke);
+  font-size: .88rem;
+  color: #c1cfe0;
+  overflow-wrap: anywhere;
+}
+
+.requests h3 { margin: 12px 0; color: var(--da-ink); }
+.requests p { margin: 6px 0 12px; max-width: 75ch; }
+.requests strong { color: var(--da-ink); }
+.requests a, .available a {
+  color: #a4e7fc;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.requests button, .saved summary, .available button {
+  min-height: 44px;
+  background: transparent;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+  font-weight: 650;
+  color: #a4e7fc;
+}
+.requests button:hover, .available button:hover { text-decoration: underline; }
+.requests button:disabled { opacity: .7; cursor: wait; }
+.requests .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--da-ink);
+  font-size: 1rem;
+}
+.toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+
+.list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.list li, .available {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.list li { padding: 13px 0; border-top: 1px solid var(--da-stroke); }
+.list span { color: #b6c8dd; font-size: .8rem; }
+.identity { display: grid; flex: 1 1 230px; gap: 4px; min-width: 0; }
+.identity strong { font-size: 1rem; }
+.identity a { width: fit-content; font-size: .8rem; padding-block: 4px; }
+.list .request {
+  padding: 6px 16px;
+  border: 1px solid #47708f;
+  border-radius: 22px;
+  background: #162f44;
+  color: #d7edff;
+}
+.list .request[aria-pressed=true] { background: transparent; }
+.saved summary { line-height: 44px; }
+.saved label { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+.saved input { accent-color: #a4e7fc; width: 18px; height: 18px; }
+.requests [role="status"]:not(:empty) { margin-top: 8px; }
+
+.available {
+  margin-bottom: 12px;
+  padding: 4px 16px;
+  border: 1px solid #2e655b;
+  border-radius: 10px;
+  background: #12302c;
+  color: #d1f6e8;
+  font-size: .91rem;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .identity { flex-basis: 100%; }
+}

@@ -179,25 +179,36 @@ export class PublisherRepository {
         where id = ${input.app.id}
       `;
       if (appState.was_revoked) {
+        // A missing store confirmation must delay publication, not leave the
+        // release withdrawn forever after the publisher has opted back in.
         await tx`
+          with restorable as (
+            select r.id, r.validation_status = 'server_binary_valid' and r.quarantine_code is null
+              and ${input.releasePolicy} = 'automatic'
+              and (${input.environment} <> 'production' or exists (
+                select 1 from hub.release_approvals ra where ra.release_id = r.id and ra.source = 'official_provider'
+                  and ra.status = 'verified_approved' and ra.superseded_at is null and not ra.evidence @> '{"retained":true}'
+              )) as can_publish
+            from hub.releases r join hub.apps a on a.id = r.app_id
+            where r.app_id = ${input.app.id} and r.publication_status = 'withdrawn'
+              and (r.quarantine_code is null or r.quarantine_code = 'duplicate_binary_identity')
+              and a.claim_status = 'verified' and a.suspended_at is null
+            for update of r
+          )
           update hub.releases r set
             publication_status = case
-              when r.validation_status = 'server_binary_valid' and ${input.releasePolicy} = 'automatic'
-                then 'published'::hub.publication_status
-              when ${input.environment} <> 'production' and r.validation_status in ('metadata_valid', 'server_binary_valid')
+              when restorable.can_publish then 'published'::hub.publication_status
+              when ${input.environment} <> 'production' and r.quarantine_code is null
+                and r.validation_status in ('metadata_valid', 'server_binary_valid')
                 then 'preview'::hub.publication_status
               else 'unpublished'::hub.publication_status
             end,
             published_at = case
-              when r.validation_status = 'server_binary_valid' and ${input.releasePolicy} = 'automatic'
-                then coalesce(r.published_at, now())
+              when restorable.can_publish then coalesce(r.published_at, now())
               else r.published_at
             end,
             updated_at = now()
-          from hub.apps a
-          where r.app_id = ${input.app.id} and r.app_id = a.id
-            and r.publication_status = 'withdrawn' and r.quarantine_code is null
-            and a.claim_status = 'verified' and a.suspended_at is null
+          from restorable where r.id = restorable.id
         `;
       }
       return consent.id;

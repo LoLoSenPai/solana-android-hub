@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeft } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
-import type { CatalogChannel } from "@hub/api-client";
+import { downloadHref } from "../../catalog/catalog-links";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent } from "react";
 import styles from "./page.module.css";
@@ -12,7 +12,7 @@ type Props = {
   tagline: string | null;
   cover: string;
   icon: string;
-  channel: CatalogChannel;
+  slug: string;
   credit: ReactNode;
   rating: ReactNode;
 };
@@ -48,7 +48,7 @@ function catalogueEntry() {
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const mix = (a: number, b: number, fraction: number) => a + (b - a) * fraction;
 
-export function AppHero({ name, category, tagline, cover, icon, channel, credit, rating }: Props) {
+export function AppHero({ name, category, tagline, cover, icon, slug, credit, rating }: Props) {
   const stageRef = useRef<HTMLElement>(null);
   const startRef = useRef<HTMLDivElement>(null);
   const spacerRef = useRef<HTMLDivElement>(null);
@@ -57,7 +57,6 @@ export function AppHero({ name, category, tagline, cover, icon, channel, credit,
   const [brokenIcon, setBrokenIcon] = useState<string | null>(null);
   const coverSrc = brokenCover === cover ? "/dapport-hero-chromatic.webp" : cover;
   const iconSrc = brokenIcon === icon ? "/dapport-app-fallback.png" : icon;
-  const fallback = channel === "approved" ? "/?channel=approved#apps" : "/#apps";
 
   useLayoutEffect(() => {
     setCanReturn(catalogueEntry());
@@ -168,7 +167,7 @@ export function AppHero({ name, category, tagline, cover, icon, channel, credit,
       <div className={styles.backdrop} aria-hidden="true"><img src={coverSrc} alt="" /></div>
       <div className={styles.cover} aria-hidden="true"><img src={coverSrc} alt="" fetchPriority="high" onError={() => setBrokenCover(cover)} /></div>
       <div className={styles.expanded} data-part="expanded">
-        <a href={fallback} onClick={backToApps} className={styles.back} aria-label={backLabel} data-part="back">
+        <a href="/#apps" onClick={backToApps} className={styles.back} aria-label={backLabel} data-part="back">
           <span><ArrowLeft size={18} aria-hidden="true" /></span><b>{backLabel}</b>
         </a>
         <div className={styles.identity}>
@@ -180,7 +179,7 @@ export function AppHero({ name, category, tagline, cover, icon, channel, credit,
         </div>
       </div>
       <div className={styles.compactCopy} aria-hidden="true"><strong>{name}</strong><span>{tagline}</span></div>
-      <Link className={styles.install} data-part="action" href="/download">Install with Dapport</Link>
+      <Link className={styles.install} data-part="action" href={downloadHref(slug)}>Install with Dapport</Link>
     </section>
     <div ref={spacerRef} aria-hidden="true" />
     <div className={styles.mobileIntro}>

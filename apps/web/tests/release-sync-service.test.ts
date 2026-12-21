@@ -12,7 +12,7 @@ vi.mock("../server/runtime", () => ({ database: {}, hubConfig: {
 vi.mock("@hub/database", () => ({
   PublisherRepository: class { getAppForPublisher = mocks.app; },
   ReleaseRepository: class {
-    acquireSyncJob = mocks.acquire; countReleases = mocks.count; saveMetadataValidRelease = mocks.save;
+    acquireSyncJob = mocks.acquire; listReleaseMints = mocks.count; saveMetadataValidRelease = mocks.save;
     completeSyncJob = mocks.complete; failSyncJob = mocks.fail; suspendForAuthorityLoss = mocks.suspend;
     reconcileOfficialStoreApproval = mocks.reconcile; findLatestOfficialStoreRating = mocks.cache; listDueSyncTargets = mocks.targets;
   }
@@ -46,7 +46,7 @@ beforeEach(() => {
   mocks.acquire.mockResolvedValue(job);
   mocks.authority.mockResolvedValue({ finalizedSlot: 100n });
   mocks.discover.mockResolvedValue([]);
-  mocks.count.mockResolvedValue(1);
+  mocks.count.mockResolvedValue(["original"]);
   mocks.approval.mockResolvedValue(visible);
   mocks.reconcile.mockResolvedValue("verified");
   mocks.cache.mockResolvedValue(null);

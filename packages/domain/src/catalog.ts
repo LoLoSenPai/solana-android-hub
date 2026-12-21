@@ -91,7 +91,8 @@ export function isReleaseEligible(release: ReleaseCandidate, context: SelectionC
     && (release.publicationStatus === "preview" || release.publicationStatus === "published");
 
   if (!isProductionEligible && !isPreviewEligible) return false;
-  return context.channel === "trusted" || release.approvalStatus === "verified_approved";
+  // Both historic URLs serve the same public store. Preview is a local QA facility only.
+  return isPreviewEligible || release.approvalStatus === "verified_approved";
 }
 
 export function selectLatestRelease(

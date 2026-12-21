@@ -125,10 +125,125 @@
   font-size: 14px;
 }
 
+.preview {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.lookup label {
+  display: block;
+  margin-bottom: 8px;
+  color: #dce9f4;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.lookup > div {
+  display: flex;
+  padding: 4px;
+  border: 1px solid #49627c;
+  border-radius: 12px;
+  background: #0c1626;
+}
+
+.lookup input {
+  min-width: 0;
+  flex: 1;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+}
+
+.lookup input::placeholder { color: #a4b7ca; }
+.lookup input:focus-visible { outline: 2px solid var(--publisher-accent); }
+
+.lookup button,
+.result a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--publisher-accent);
+  font-size: 14px;
+  font-weight: 680;
+}
+
+.lookup button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #20394c;
+  cursor: pointer;
+}
+
+.lookup button:hover { background: #2a4960; }
+
+.result {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 18px;
+  min-height: 192px;
+  padding: clamp(18px, 3vw, 34px);
+  border: 1px solid #3b5368;
+  border-radius: 14px;
+  background: linear-gradient(120deg, #162e40, #111e30);
+  overflow-wrap: anywhere;
+}
+
+.result p {
+  margin: 0;
+  color: #c9d5e1;
+  font-size: 15px;
+}
+
+.result strong { color: #f5f7fa; }
+
+.result button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--publisher-accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.previewIdentity {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+}
+
+.previewIdentity > span {
+  display: grid;
+  flex: 0 0 56px;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 14px;
+  background: #b6ecfb;
+  color: #102838;
+  font-size: 28px;
+  font-weight: 740;
+}
+
+.previewIdentity h2 {
+  margin: 0;
+  font-size: clamp(22px, 2vw, 30px);
+  line-height: 1.15;
+  letter-spacing: -.03em;
+}
+
+.previewIdentity small { color: #a4b7ca; }
+
 .art {
   position: relative;
   min-width: 0;
-  aspect-ratio: 1.67;
+  aspect-ratio: 2.15;
   overflow: hidden;
   border: 1px solid #3b5368;
   border-radius: 14px;

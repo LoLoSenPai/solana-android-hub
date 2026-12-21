@@ -8,12 +8,12 @@ export function CatalogueExperience() {
       <div className={styles.hero}>
         <div className={styles.copy}>
           <h1 id="intro"><span>Solana apps.</span> <span>Any Android.</span></h1>
-          <p>Discover Solana games and apps. Install and update them with Dapport on the Android phone you already own.</p>
+          <p>Find Solana apps and games. Install and update them with Dapport on your Android phone.</p>
         </div>
         <aside className={styles.invitation} aria-labelledby="invite-title">
           <span className={styles.audience}>For publishers</span>
           <h2 id="invite-title">Reach more Android users.</h2>
-          <p>Choose your Solana Mobile apps and authorize Dapport to distribute them.</p>
+          <p>Choose which of your Solana Mobile apps to share through Dapport.</p>
           <Link href="/publisher">List your app <ArrowRight aria-hidden="true" /></Link>
         </aside>
       </div>

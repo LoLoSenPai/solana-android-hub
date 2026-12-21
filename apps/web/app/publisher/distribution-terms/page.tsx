@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { hubConfig } from "@/server/runtime";
 
 export const metadata: Metadata = {
   title: "Publisher distribution terms",
@@ -12,7 +13,7 @@ export default function DistributionTermsPage() {
       <section className="hero compact">
         <p className="eyebrow">Publisher distribution authorization</p>
         <h1>Dapport distribution terms</h1>
-        <p>Version DAPPORT-DISTRIBUTION-2026-08-11 · effective 11 August 2026</p>
+        <p>Version {hubConfig.consentTermsVersion}</p>
       </section>
 
       <article className="panel legal-copy">
@@ -28,14 +29,15 @@ export default function DistributionTermsPage() {
         <h2>Validation and publication</h2>
         <p>Dapport may temporarily download an APK to an ephemeral validator and to a user&apos;s Android device. Publication is conditional on metadata and binary checks. Dapport may reject, quarantine, suspend, or withdraw a release that fails those checks, conflicts with policy, or presents a security, legal, or operational risk.</p>
 
-        <h2>Automatic or manual releases</h2>
-        <p>If you choose automatic publication, eligible future releases may be listed after all active production gates pass. If you choose manual publication, each validated release waits for your publication action.</p>
+        <h2>Automatic publication</h2>
+        <p>New authorizations cover the current release and future updates for this app. Dapport may publish a version automatically only after confirming that version in the official Solana Mobile dApp Store catalogue and completing its own metadata and APK checks. Creating a Release NFT alone does not qualify a version for publication.</p>
+        <p>Existing manual authorizations still require you to publish each eligible release. Switching to automatic publication requires a new signed authorization for that app.</p>
 
         <h2>Revocation</h2>
-        <p>You may revoke Dapport distribution from the publisher workspace. Revocation stops new catalogue distribution; it cannot remove copies users already installed or control files held by third-party hosting providers.</p>
+        <p>You may revoke permission at any time by choosing Remove in the publisher workspace and confirming removal. Dapport removes the listing and stops distributing updates. This does not remove copies users already installed or affect files held by third-party hosting providers.</p>
 
         <h2>Relationship to Solana Mobile</h2>
-        <p>Dapport is a third-party service that uses public Solana Mobile publishing data only after separate publisher consent. It is not operated by, affiliated with, or endorsed by Solana Mobile. Solana Mobile approval, when displayed, is a separate fact and is never implied by publisher consent.</p>
+        <p>Dapport is an independent service. It may read public publishing data to find your app and verify your authority before you sign. Distribution on Dapport requires your separate consent. Solana Mobile does not operate or endorse Dapport.</p>
 
         <p className="legal-return"><Link href="/publisher">Return to the publisher workspace</Link></p>
       </article>

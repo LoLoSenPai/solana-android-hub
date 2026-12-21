@@ -33,3 +33,20 @@ function compareRecent(left: SearchableApp, right: SearchableApp): number {
   const rightTime = Date.parse(right.releaseUpdatedAt ?? "") || 0;
   return rightTime - leftTime;
 }
+
+// Only offer shortcuts that narrow the current catalogue to a non-empty selection.
+export function discoveryThemes(apps: readonly Pick<SearchableApp, "category" | "genres">[]) {
+  const themes = [
+    { label: "Puzzle games", category: "games", genre: "puzzle" },
+    { label: "Manage your wallet", category: "wallets", genre: "" },
+    { label: "Privacy tools", category: "privacy-security", genre: "" },
+    { label: "Arcade games", category: "games", genre: "arcade" },
+    { label: "Watch and listen", category: "content-streaming", genre: "" },
+    { label: "Strategy games", category: "games", genre: "strategy" },
+    { label: "Explore DeFi", category: "defi", genre: "" }
+  ] as const;
+  return themes.map(theme => ({
+    ...theme,
+    count: apps.filter(app => app.category === theme.category && (!theme.genre || app.genres.includes(theme.genre))).length
+  })).filter(theme => theme.count > 0 && theme.count < apps.length).slice(0, 3);
+}

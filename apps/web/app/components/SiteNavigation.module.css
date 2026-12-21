@@ -13,6 +13,34 @@
   align-items: center;
   gap: clamp(26px, 4.4vw, 66px);
 }
+.headerInner:has(.search) { gap: clamp(16px, 2.6vw, 42px); }
+.search {
+  flex: 1;
+  max-width: 420px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding-inline: 12px;
+  border: 1px solid #334761;
+  border-radius: 9px;
+  background: #101b2d;
+  color: #a7b9cf;
+}
+.search:focus-within { border-color: #8dc3ff; box-shadow: 0 0 0 2px #79b7ff2a; }
+.search svg { flex: none; }
+.search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: #eef3fc;
+  background: transparent;
+  font-size: 14px;
+}
+.search input::placeholder { color: #a7b9cf; }
 .wordmark { display: inline-flex; align-items: center; gap: 6px; color: #f6f9fc; font-size: 23px; line-height: 1; font-weight: 740; letter-spacing: -.055em; white-space: nowrap; }
 .wordmark img { width: 31px; height: 31px; }
 .primary, .desktopSections { display: flex; align-items: center; gap: clamp(18px, 2vw, 30px); }
@@ -51,7 +79,13 @@
 .foot nav { display: flex; justify-self: end; align-items: center; flex-wrap: wrap; gap: 5px 23px; font-size: 13px; }
 .foot nav a { display: inline-flex; align-items: center; min-height: 35px; }
 .foot small { grid-column: 1/-1; font-size: 12px; }
+@media (max-width:940px) {
+  .headerInner:has(.search) { flex-wrap: wrap; row-gap: 0; padding-block: 6px 10px; }
+  .search { order: 1; flex-basis: 100%; max-width: none; min-height: 44px; margin-top: 5px; }
+  .search input { font-size: 16px; }
+}
 @media (max-width:700px) {
+  .headerInner:has(.search) { column-gap: 12px; }
   .headerInner { min-height: 55px; gap: 12px; }
   .wordmark { font-size: 20px; gap: 5px; }
   .wordmark img { width: 27px; height: 27px; }
@@ -64,6 +98,7 @@
   .foot nav { display: grid; gap: 2px; }
 }
 @media (max-width:360px) {
+  .headerInner:has(.search) { column-gap: 8px; }
   .headerInner { gap: 8px; }
   .wordmark { flex: none; gap: 4px; font-size: 18px; }
   .wordmark img { width: 24px; height: 24px; }

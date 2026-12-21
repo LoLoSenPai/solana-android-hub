@@ -89,7 +89,7 @@ export async function claimPublisherApp(session: SessionRecord, appMint: string)
 export async function createDistributionConsentChallenge(
   session: SessionRecord,
   appId: string,
-  releasePolicy: ReleasePolicy
+  releasePolicy: "automatic"
 ) {
   const app = await requirePublisherApp(session, appId);
   await reverifyAuthority(session, app);
@@ -123,7 +123,7 @@ export async function recordDistributionConsent(input: {
   appId: string;
   challengeId: string;
   signatureBase64Url: string;
-  releasePolicy: ReleasePolicy;
+  releasePolicy: "automatic";
 }): Promise<string | null> {
   const app = await requirePublisherApp(input.session, input.appId);
   await reverifyAuthority(input.session, app);

@@ -1,14 +1,15 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { apiError, hasExpectedOrigin, requestId } from "@/server/http";
 import { recordDistributionConsent } from "@/server/publisher-service";
+import { syncPublisherApp } from "@/server/release-sync-service";
 import { hubConfig } from "@/server/runtime";
 import { getCurrentSession } from "@/server/session-service";
 
 const bodySchema = z.object({
   challengeId: z.uuid(),
   signature: z.string().min(80).max(100),
-  releasePolicy: z.enum(["automatic", "manual"])
+  releasePolicy: z.literal("automatic")
 }).strict();
 
 export async function POST(request: Request, context: { params: Promise<{ appKey: string }> }): Promise<NextResponse> {
@@ -19,20 +20,30 @@ export async function POST(request: Request, context: { params: Promise<{ appKey
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return apiError(400, "INVALID_REQUEST", requestIdentifier, "Consent verification data is invalid.");
   const { appKey: id } = await context.params;
+  let consentId;
   try {
-    const consentId = await recordDistributionConsent({
+    consentId = await recordDistributionConsent({
       session,
       appId: id,
       challengeId: parsed.data.challengeId,
       signatureBase64Url: parsed.data.signature,
       releasePolicy: parsed.data.releasePolicy
     });
-    if (!consentId) return apiError(401, "CONSENT_SIGNATURE_REJECTED", requestIdentifier, "Consent is expired, consumed, unbound, or incorrectly signed.");
-    return NextResponse.json({ consentId, environment: hubConfig.appEnvironment, requestId: requestIdentifier }, {
-      status: 201,
-      headers: { "cache-control": "no-store", "x-request-id": requestIdentifier }
-    });
   } catch {
     return apiError(403, "APP_AUTHORITY_REJECTED", requestIdentifier, "Current App NFT authority could not be verified.");
   }
+  if (!consentId) return apiError(401, "CONSENT_SIGNATURE_REJECTED", requestIdentifier, "Consent is expired, consumed, unbound, or incorrectly signed.");
+
+  // Consent is committed. A slow or failed first sync must never prompt a second signature.
+  after(async () => {
+    try {
+      await syncPublisherApp(session, id, "claim");
+    } catch {
+      console.warn("Initial release sync failed after consent", { requestId: requestIdentifier, appId: id });
+    }
+  });
+  return NextResponse.json({ consentId, environment: hubConfig.appEnvironment, requestId: requestIdentifier }, {
+    status: 201,
+    headers: { "cache-control": "no-store", "x-request-id": requestIdentifier }
+  });
 }

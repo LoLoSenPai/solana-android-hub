@@ -1,4 +1,4 @@
-import type { CatalogAppDto, CatalogChannel } from "@hub/api-client";
+import type { CatalogAppDto } from "@hub/api-client";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -7,7 +7,6 @@ import { cache } from "react";
 import { buildAppSocialMetadata } from "../../../server/app-social-metadata";
 import { getCatalogApp } from "../../../server/catalog-service";
 import { getPublicPublisherProfile } from "../../../server/publisher-profile-service";
-import { catalogChannelFromParam } from "../../catalog/catalog-channel";
 import { categoryLabel, genreLabel } from "../../components/catalog-config";
 import { PublisherAvatar } from "../../components/PublisherAvatar";
 import { PublisherLinks } from "../../components/PublisherLinks";
@@ -15,23 +14,15 @@ import { ScreenshotRail } from "../../components/ScreenshotRail";
 import { AppHero } from "./AppHero";
 import { AppInfo } from "./AppInfo";
 import styles from "./page.module.css";
+import { ListingVisit } from "../../components/ListingVisit";
 
 export const dynamic = "force-dynamic";
-const readApp = cache((slug: string, channel: CatalogChannel) => getCatalogApp(slug, channel));
+const readApp = cache((slug: string) => getCatalogApp(slug, "approved"));
 
-type Props = {
-  params: Promise<{ slug: string }>;
-  searchParams: Promise<{ channel?: string | string[] }>;
-};
-
-async function listing({ params, searchParams }: Props) {
-  const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const channel = catalogChannelFromParam(query.channel);
-  return { app: await readApp(slug, channel), channel };
-}
+type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata(props: Props): Promise<Metadata> {
-  const { app } = await listing(props);
+  const app = await readApp((await props.params).slug);
   return app ? buildAppSocialMetadata(app) : { title: "App unavailable", robots: { index: false, follow: false } };
 }
 
@@ -45,13 +36,13 @@ function Rating({ rating }: { rating: CatalogAppDto["solanaMobileRating"] }) {
 }
 
 export default async function AppDetailPage(props: Props) {
-  const { app, channel } = await listing(props);
+  const app = await readApp((await props.params).slug);
   if (!app) notFound();
   const profile = app.publisher ? await getPublicPublisherProfile(app.publisher.slug) : null;
   const publisher = profile ?? app.publisher;
   const publisherName = publisher?.displayName || "Publisher";
   const publisherCredit = publisher && <Link className={styles.credit}
-    href={`/publishers/${encodeURIComponent(publisher.slug)}${channel === "approved" ? "?channel=approved" : ""}`}
+    href={`/publishers/${encodeURIComponent(publisher.slug)}`}
     aria-label={`View ${publisherName}’s publisher profile`}>
     <PublisherAvatar name={publisherName} url={profile?.avatarUrl ?? null} className={styles.avatar} />
     <span><small>Publisher profile</small><strong>{publisherName}</strong></span>
@@ -66,11 +57,12 @@ export default async function AppDetailPage(props: Props) {
   const description = app.description || app.shortDescription;
   const hasPreview = screenshots.length + videos.length > 0;
   return <main className={styles.page}>
+    <ListingVisit type="view" slug={app.slug} />
     <a className={styles.skip} href={hasPreview ? "#preview" : description ? "#about" : "#app-info-title"}>
       {hasPreview ? "Skip to preview" : "Skip to app details"}
     </a>
     <AppHero name={app.name} category={category} tagline={app.shortDescription} cover={cover}
-      icon={app.iconUrl ?? "/dapport-app-fallback.png"} channel={channel}
+      icon={app.iconUrl ?? "/dapport-app-fallback.png"} slug={app.slug}
       credit={publisherCredit} rating={<Rating rating={app.solanaMobileRating} />} />
     <div className={styles.body}>
       <div className={styles.content}>

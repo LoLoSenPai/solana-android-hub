@@ -1,21 +1,20 @@
 "use client";
 
-import type { CatalogChannel } from "@hub/api-client";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { useState, type MouseEventHandler } from "react";
 import { categoryLabel, genreLabel } from "../components/catalog-config";
-import { appHref } from "./catalog-channel";
+import { appHref } from "./catalog-links";
 import type { CatalogListing } from "./catalog-listings";
 import styles from "./Catalog.module.css";
 
-export function CatalogCard({ app, channel, index, onOpen }: {
+export function CatalogCard({ app, index, onOpen }: {
   app: CatalogListing;
-  channel: CatalogChannel;
   index: number;
   onOpen?: MouseEventHandler<HTMLAnchorElement>;
 }) {
   const [failedIcon, setFailedIcon] = useState<string | null>(null);
   const [failedCover, setFailedCover] = useState<string | null>(null);
+  const [preview, setPreview] = useState(false);
   const rating = app.solanaMobileRating;
   const description = app.shortDescription ?? app.description;
   const cover = app.coverUrl && failedCover !== app.coverUrl ? app.coverUrl : "/dapport-hero-chromatic.webp";
@@ -23,13 +22,20 @@ export function CatalogCard({ app, channel, index, onOpen }: {
   const loading = index < 3 ? "eager" : "lazy";
   return (
     <article className={styles.card}>
-      <a className={styles.cardLink} id={`catalog-card-${app.slug}`} href={appHref(app.slug, channel)}
+      <a className={styles.cardLink} id={`catalog-card-${app.slug}`} href={appHref(app.slug)}
         aria-labelledby={`catalog-name-${app.id}`}
         aria-describedby={[`catalog-info-${app.id}`, description && `catalog-description-${app.id}`].filter(Boolean).join(" ")}
-        referrerPolicy="same-origin" onClick={onOpen}>
+        referrerPolicy="same-origin" onClick={onOpen}
+        onPointerEnter={(event) => { if (event.pointerType === "mouse") setPreview(true); }}
+        onFocus={() => setPreview(true)}>
         <div className={styles.art}>
           <img className={styles.cover} src={cover} alt="" width={800} height={400} decoding="async" loading={loading}
             onError={() => setFailedCover(app.coverUrl)} />
+          {preview && app.previewUrl && (
+            <img className={styles.preview} alt="" decoding="async" src={app.previewUrl}
+              onLoad={(event) => { event.currentTarget.dataset.ready = "true"; }}
+              onError={(event) => { delete event.currentTarget.dataset.ready; }} />
+          )}
         </div>
         <div className={styles.cardBody}>
           <div className={styles.identity}>
@@ -50,8 +56,7 @@ export function CatalogCard({ app, channel, index, onOpen }: {
           <div className={styles.cardMeta} id={`catalog-info-${app.id}`}>
             <span className={styles.tag}>{categoryLabel(app.category)}</span>
             {app.genres.length > 0 && <span className={styles.tag}>{app.genres.map(genreLabel).join(" · ")}</span>}
-            <span className={styles.storeStatus} data-status={app.visibility}>{app.statusLabel}</span>
-            {app.preview && <span className={styles.tag}>Development preview</span>}
+            <span className={styles.storeStatus} data-checked={app.checked}>{app.statusLabel}</span>
             <ArrowRight className={styles.arrow} aria-hidden="true" size={18} />
           </div>
         </div>

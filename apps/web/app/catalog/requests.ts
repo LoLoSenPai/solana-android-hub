@@ -1,0 +1,78 @@
+import { z } from "zod";
+
+export class RequestError extends Error {}
+
+export const requestKey = "dapport.appRequests.v1";
+
+const savedApp = z.object({ packageName: z.string().min(1), name: z.string().min(1) });
+const savedRequests = z.object({
+  visitorId: z.uuid(),
+  updates: z.boolean(),
+  items: z.array(savedApp)
+});
+const candidate = savedApp.extend({
+  publisher: z.string().nullable(),
+  count: z.number().int().nonnegative()
+});
+const results = z.object({ items: z.array(candidate) });
+const receipt = z.object({ count: z.number().int().nonnegative(), requested: z.boolean() });
+
+export type SavedRequests = z.infer<typeof savedRequests>;
+export type SavedApp = z.infer<typeof savedApp>;
+export type Candidate = z.infer<typeof candidate>;
+
+export function readRequests(): SavedRequests | null {
+  try {
+    const raw = localStorage.getItem(requestKey);
+    return raw ? savedRequests.parse(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeRequests(value: SavedRequests) {
+  try {
+    localStorage.setItem(requestKey, JSON.stringify(value));
+  } catch {
+    throw new RequestError("Allow storage in this browser to manage your requests.");
+  }
+}
+
+export function setRequested(saved: SavedRequests, app: SavedApp, requested: boolean): SavedRequests {
+  const items = saved.items.filter(item => item.packageName !== app.packageName);
+  if (requested) items.push({ packageName: app.packageName, name: app.name });
+  return { ...saved, items };
+}
+
+function requestError(status: number) {
+  if (status === 409) return "This app is now available. Reload the catalogue to see it.";
+  if (status === 404) return "This app is no longer open for requests.";
+  if (status === 429) return "Too many requests. Please try again later.";
+  return "Couldn’t reach app requests. Please try again.";
+}
+
+export async function fetchCandidates(query: string, signal: AbortSignal) {
+  const path = query ? "/api/v1/requests?q=" + encodeURIComponent(query) : "/api/v1/requests";
+  const response = await fetch(path, { signal, cache: "no-store" });
+  if (!response.ok) throw new RequestError(requestError(response.status));
+  return results.parse(await response.json()).items;
+}
+
+export async function submitRequest(app: SavedApp, requested: boolean) {
+  const previous = readRequests();
+  if (!previous && !requested) throw new RequestError("This browser no longer has the original request ID.");
+  const saved = previous ?? { visitorId: crypto.randomUUID(), updates: true, items: [] };
+  // Persist the ID first so retrying after a network interruption is idempotent.
+  storeRequests(saved);
+  const response = await fetch("/api/v1/requests", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: saved.visitorId, packageName: app.packageName, requested })
+  });
+  if (!response.ok) throw new RequestError(requestError(response.status));
+  const result = receipt.parse(await response.json());
+  const current = readRequests();
+  const next = setRequested(current?.visitorId === saved.visitorId ? current : saved, app, result.requested);
+  storeRequests(next);
+  return { ...result, next };
+}

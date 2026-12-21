@@ -23,6 +23,21 @@
   padding-block: clamp(36px, 5.5vw, 85px);
 }
 
+.intro, .install li { min-width: 0; overflow-wrap: anywhere; }
+.intro > .textLink:first-child { margin-bottom: 14px; }
+
+.handoff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 22px 0;
+  color: #c9d5e1;
+}
+.handoff svg { flex: none; border-radius: 10px; }
+.handoff p { flex: 1 1 185px; max-width: 32ch; margin: 0; }
+.fallback { max-width: 48ch; margin: 20px 0 8px; color: #c9d5e1; font-size: 15px; }
+
 .intro h1 {
   margin: 0;
   color: #a4e7fc;

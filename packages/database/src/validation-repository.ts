@@ -257,19 +257,25 @@ export class ValidationRepository {
       await tx`
         update hub.releases set validation_status = ${succeeded ? "server_binary_valid" : "metadata_valid"}::hub.release_validation_status,
           updated_at = now()
-        where id = ${release.id}
+        where id = ${release.id} and validation_status = 'validating_binary' and quarantine_code is null
       `;
       if (succeeded) {
         await tx`
           update hub.releases r set publication_status = 'published', published_at = coalesce(published_at, now()), updated_at = now()
           from hub.apps a
           where r.id = ${release.id} and r.app_id = a.id and a.release_policy = 'automatic'
+            and r.validation_status = 'server_binary_valid'
+            and (${input.environment} <> 'production' or exists (
+              select 1 from hub.release_approvals ra where ra.release_id = r.id and ra.source = 'official_provider'
+                and ra.status = 'verified_approved' and ra.superseded_at is null and not ra.evidence @> '{"retained":true}'
+            ))
             and r.publication_status not in ('ignored', 'withdrawn')
             and r.quarantine_code is null
             and a.claim_status = 'verified' and a.distribution_enabled = true and a.suspended_at is null and a.revoked_at is null
             and exists (
               select 1 from hub.distribution_consents dc where dc.app_id = a.id
                 and dc.environment = ${input.environment}::hub.app_environment and dc.status = 'active' and dc.superseded_at is null
+                and dc.release_policy = 'automatic'
             )
         `;
       }
@@ -282,6 +288,10 @@ export class ValidationRepository {
       update hub.releases r set publication_status = 'published', published_at = coalesce(published_at, now()), updated_at = now()
       from hub.apps a
       where r.id = ${releaseId} and r.app_id = a.id and a.publisher_id = ${publisherId}
+        and (${environment} <> 'production' or exists (
+          select 1 from hub.release_approvals ra where ra.release_id = r.id and ra.source = 'official_provider'
+            and ra.status = 'verified_approved' and ra.superseded_at is null and not ra.evidence @> '{"retained":true}'
+        ))
         and r.publication_status not in ('ignored', 'withdrawn')
         and r.validation_status = 'server_binary_valid' and r.quarantine_code is null
         and a.claim_status = 'verified' and a.distribution_enabled = true and a.suspended_at is null and a.revoked_at is null

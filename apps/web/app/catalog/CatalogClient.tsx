@@ -1,47 +1,49 @@
 "use client";
 
-import { CATALOG_CATEGORIES, GAME_GENRES, type CatalogCategory, type CatalogChannel } from "@hub/api-client";
+import { CATALOG_CATEGORIES, GAME_GENRES, type CatalogCategory } from "@hub/api-client";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
-import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { CATEGORIES, categoryLabel, genreLabel } from "../components/catalog-config";
+import { AppRequests, AvailableRequests, useAppRequests } from "./AppRequests";
 import { CatalogCard } from "./CatalogCard";
 import styles from "./Catalog.module.css";
-import { filterCatalogApps } from "./catalog-filters";
+import { catalogUrl } from "./catalog-links";
+import { discoveryThemes, filterCatalogApps } from "./catalog-filters";
 import type { CatalogListing } from "./catalog-listings";
 
 const PAGE_SIZE = 12;
-type FilterKey = "query" | "category" | "genre" | "sort" | "channel" | "view";
 
 type CataloguePosition = { url: string; shown: number; scrollY: number; focusKey: string };
 type CatalogState = { dapportCatalogue?: CataloguePosition };
 
-export function CatalogClient({ channels }: {
-  channels: Record<CatalogChannel, readonly CatalogListing[]>;
+export function CatalogClient({ apps, intro }: {
+  apps: readonly CatalogListing[];
+  intro: ReactNode;
 }) {
   const params = useSearchParams();
+  const requests = useAppRequests();
+  const themes = useMemo(() => discoveryThemes(apps), [apps]);
   const category = CATALOG_CATEGORIES.find((id) => id === params.get("category")) ?? "all";
   const genre = category === "games" ? GAME_GENRES.find((id) => id === params.get("genre")) ?? "all" : "all";
   const sort = params.get("sort") === "name" ? "name" : "recent";
   const view = params.get("view") === "list" ? "list" : "grid";
-  const channel: CatalogChannel = params.get("channel") === "approved" ? "approved" : "trusted";
   const query = params.get("query") ?? "";
 
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [pagination, setPagination] = useState({ query, limit: PAGE_SIZE });
+  const limit = pagination.query === query ? pagination.limit : PAGE_SIZE;
   const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
-  const search = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDetailsElement>(null);
   const categoryToggle = useRef<HTMLButtonElement>(null);
-  const filtered = useMemo(() => filterCatalogApps(channels[channel], { category, genre, sort, query }),
-    [channels, channel, category, genre, sort, query]);
+  const filtered = useMemo(() => filterCatalogApps(apps, { category, genre, sort, query }),
+    [apps, category, genre, sort, query]);
   const shown = filtered.slice(0, limit);
-  const hasFilters = Boolean(query || category !== "all" || channel === "approved" || sort === "name" || view === "list");
-  const emptyCategory = category !== "all" && !channels.trusted.some((app) => app.category === category);
-  const emptyInventory = emptyCategory || !channels.trusted.length;
+  const hasFilters = Boolean(query || category !== "all" || sort === "name" || view === "list");
+  const emptyCategory = category !== "all" && !apps.some((app) => app.category === category);
+  const emptyInventory = emptyCategory || !apps.length;
   const total = `${filtered.length} ${filtered.length === 1 ? "app" : "apps"}`;
   const categoryName = category === "all" ? "All apps" : categoryLabel(category);
 
@@ -50,7 +52,7 @@ export function CatalogClient({ channels }: {
     const restore = () => {
       const saved = (history.state as CatalogState | null)?.dapportCatalogue;
       if (!saved || saved.url !== location.href) return;
-      setLimit(Math.max(PAGE_SIZE, saved.shown));
+      setPagination({ query: new URL(saved.url).searchParams.get("query") ?? "", limit: Math.max(PAGE_SIZE, saved.shown) });
       void document.fonts.ready.then(() => requestAnimationFrame(() => {
         if (!active) return;
         document.getElementById(`catalog-card-${saved.focusKey}`)?.focus({ preventScroll: true });
@@ -82,27 +84,21 @@ export function CatalogClient({ channels }: {
   }, []);
 
   useEffect(() => {
-    if (search.current && search.current.value !== query) search.current.value = query;
-  }, [query]);
+    if (params.has("channel")) history.replaceState(null, "", catalogUrl(location.href, {}));
+  }, [params]);
 
-  const apply = (changes: Partial<Record<FilterKey, string>>) => {
-    const url = new URL(location.href);
-    for (const [key, value] of Object.entries(changes)) {
-      if (value) url.searchParams.set(key, value);
-      else url.searchParams.delete(key);
-    }
-    setLimit(PAGE_SIZE);
-    // Next synchronizes useSearchParams through the native history API, without a server request per keystroke.
-    history.replaceState(null, "", url);
+  const apply = (changes: Parameters<typeof catalogUrl>[1]) => {
+    setPagination({ query, limit: PAGE_SIZE });
+    history.replaceState(null, "", catalogUrl(location.href, changes));
   };
   const clear = () => {
-    apply({ category: "", genre: "", query: "", sort: "", channel: "", view: "" });
-    search.current?.focus({ preventScroll: true });
+    apply({ category: "", genre: "", query: "", sort: "", view: "" });
+    document.getElementById("catalog-search")?.focus();
   };
   const chooseCategory = (id: CatalogCategory | "all") => {
     apply({ category: id === "all" ? "" : id, ...(id === "games" ? {} : { genre: "" }) });
     setMobileCategoriesOpen(false);
-    if (window.matchMedia("(max-width: 620px)").matches) categoryToggle.current?.focus();
+    if (mobileCategoriesOpen && id !== "all" && id !== "games") categoryToggle.current?.focus();
   };
   const remember = (event: MouseEvent<HTMLAnchorElement>, slug: string) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -115,8 +111,9 @@ export function CatalogClient({ channels }: {
     } catch { /* Browser history still restores the catalogue when storage is disabled. */ }
   };
 
-  return (
-    <section className={styles.section} id="apps" aria-labelledby="apps-title" onKeyDown={(event) => {
+  return <>
+    {!query.trim() && intro}
+    <section className={styles.section} id="apps" tabIndex={-1} aria-labelledby="apps-title" onKeyDown={(event) => {
       if (event.key !== "Escape") return;
       if (panel.current?.open) {
         panel.current.open = false;
@@ -126,16 +123,14 @@ export function CatalogClient({ channels }: {
         categoryToggle.current?.focus();
       }
     }}>
+      <AvailableRequests requests={requests} apps={apps} />
       <header className={styles.heading}>
-        <h2 id="apps-title">Apps</h2>
+        <h2 id="apps-title">{query.trim() ? "Results" : "Apps"}</h2>
+        <p className={styles.count} role="status" aria-atomic="true">{shown.length < filtered.length ? `Showing ${shown.length} of ${total}` : total}</p>
         <div className={styles.controls}>
-          <label className={styles.search}>
-            <MagnifyingGlass size={18} aria-hidden="true" />
-            <input ref={search} type="search" aria-label="Search apps" placeholder="Search" autoComplete="off" maxLength={100}
-              defaultValue={query} onChange={(event) => apply({ query: event.target.value })} />
-          </label>
+          {filtered.length > 0 && hasFilters && <button className={styles.reset} type="button" onClick={clear}>Clear filters</button>}
           <details ref={panel} className={styles.filters}>
-            <summary className={channel === "approved" || sort === "name" || view === "list" ? styles.hasFilters : undefined}>
+            <summary className={sort === "name" || view === "list" ? styles.hasFilters : undefined}>
               <SlidersHorizontal size={18} aria-hidden="true" /> Filters
             </summary>
             <div className={styles.filterPanel}>
@@ -143,11 +138,6 @@ export function CatalogClient({ channels }: {
                 <select value={sort} onChange={(event) => apply({ sort: event.target.value === "name" ? "name" : "" })}>
                   <option value="recent">Recently updated</option><option value="name">Name A–Z</option>
                 </select>
-              </label>
-              <label className={styles.approved}>
-                <input type="checkbox" checked={channel === "approved"}
-                  onChange={(event) => apply({ channel: event.target.checked ? "approved" : "" })} />
-                <span>Solana Mobile approved only</span>
               </label>
               <label className={styles.sort}>Layout
                 <select value={view} onChange={(event) => apply({ view: event.target.value === "list" ? "list" : "" })}>
@@ -160,39 +150,41 @@ export function CatalogClient({ channels }: {
       </header>
 
       <div className={styles.categoryPicker}>
+        {CATEGORIES.filter(({ id }) => id === "all" || id === "games").map(({ id, label }) => (
+          <button key={id} type="button" className={styles.shortcut} aria-pressed={category === id}
+            onClick={() => chooseCategory(id)}>{label}</button>
+        ))}
         <button type="button" ref={categoryToggle} className={styles.categoryToggle} aria-controls="app-categories"
           aria-expanded={mobileCategoriesOpen} onClick={() => setMobileCategoriesOpen(!mobileCategoriesOpen)}>
-          <span>Categories</span><strong>{categoryName}</strong><CaretDown size={18} aria-hidden="true" />
+          <strong>{category === "games" || category === "all" ? "Categories" : categoryName}</strong><CaretDown size={18} aria-hidden="true" />
         </button>
         <div className={styles.categories} id="app-categories" data-open={mobileCategoriesOpen} role="group" aria-label="App categories">
           {CATEGORIES.map(({ id, label }) => (
-            <button key={id} type="button" className={styles.category} aria-pressed={id === category} onClick={() => chooseCategory(id)}>{label}</button>
+            <button key={id} type="button" className={styles.category} data-shortcut={id === "all" || id === "games"} aria-pressed={id === category} onClick={() => chooseCategory(id)}>{label}</button>
           ))}
         </div>
       </div>
 
-      <div className={styles.results}>
-        <p className={styles.count} role="status" aria-atomic="true">{shown.length < filtered.length ? `Showing ${shown.length} of ${total}` : total}</p>
-        <div className={styles.resultActions}>
-          {filtered.length > 0 && hasFilters && <button className={styles.reset} type="button" onClick={clear}>Clear filters</button>}
-          {category === "games" && <label className={styles.genres}>Genre
-            <select value={genre} onChange={(event) => apply({ genre: event.target.value === "all" ? "" : event.target.value })}>
-              <option value="all">All genres</option>
-              {GAME_GENRES.map((id) => <option key={id} value={id}>{genreLabel(id)}</option>)}
-            </select>
-          </label>}
+      {category === "games" && (
+        <div className={styles.genres} role="group" aria-label="Game genres">
+          <button type="button" className={styles.category} aria-pressed={genre === "all"}
+            onClick={() => apply({ genre: "" })}>All genres</button>
+          {GAME_GENRES.map((id) => (
+            <button type="button" key={id} className={styles.category} aria-pressed={genre === id}
+              onClick={() => apply({ genre: id })}>{genreLabel(id)}</button>
+          ))}
         </div>
-      </div>
+      )}
 
       {filtered.length > 0 ? (
         <>
           <div className={styles.grid} id="app-grid" data-layout={view}>
-            {shown.map((app, index) => <CatalogCard key={app.id} app={app} channel={channel} index={index} onOpen={(event) => remember(event, app.slug)} />)}
+            {shown.map((app, index) => <CatalogCard key={app.id} app={app} index={index} onOpen={(event) => remember(event, app.slug)} />)}
           </div>
           {shown.length < filtered.length && <div className={styles.pagination}>
             <button type="button" className={styles.more} aria-controls="app-grid" onClick={() => {
               const next = filtered[shown.length];
-              setLimit(limit + PAGE_SIZE);
+              setPagination({ query, limit: limit + PAGE_SIZE });
               if (next) requestAnimationFrame(() => document.getElementById(`catalog-card-${next.slug}`)?.focus());
             }}>Show more apps</button>
           </div>}
@@ -207,6 +199,20 @@ export function CatalogClient({ channels }: {
           </div>
         </div>
       )}
+      {!query.trim() && category === "all" && themes.length > 0 && (
+        <div className={styles.discover} role="group" aria-label="Explore by theme">
+          <strong>Explore by theme</strong>
+          {themes.map(theme => (
+            <button type="button" className={styles.category} key={theme.label} onClick={() => {
+              apply({ category: theme.category, genre: theme.genre });
+              document.getElementById("apps")?.focus();
+            }}>
+              {theme.label} <span>{theme.count}</span> <ArrowRight size={14} aria-hidden="true" />
+            </button>
+          ))}
+        </div>
+      )}
+      <AppRequests requests={requests} apps={apps} query={!filtered.length ? query.trim() : ""} />
     </section>
-  );
+  </>;
 }
