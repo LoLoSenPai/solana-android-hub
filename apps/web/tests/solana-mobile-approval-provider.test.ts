@@ -26,6 +26,12 @@ describe("Solana Mobile official approval provider", () => {
       sourceReference: SOLANA_MOBILE_CATALOG_SOURCE
     });
 
+    const requests = fetchImpl.mock.calls.length;
+    expect(provider.hasFreshCatalog).toBe(true);
+    expect(await provider.publicVersionIndex()).toEqual({
+      fetchedAt: checkedAt.getTime(), versions: { "com.example.game": "2" }
+    });
+    expect(fetchImpl.mock.calls.length).toBe(requests);
     const [, init] = fetchImpl.mock.calls[0] ?? [];
     if (typeof init?.body !== "string") throw new Error("Expected a JSON request body");
     const body = JSON.parse(init.body) as { query: string };

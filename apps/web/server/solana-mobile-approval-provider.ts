@@ -142,6 +142,19 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
     }
   }
 
+  public get hasFreshCatalog() {
+    return this.listingPages.size > 0 && !this.catalogLoading && this.now().getTime() < this.catalogExpiresAt;
+  }
+
+  // Only for the public availability comparison. Never feed this projection back into approvals.
+  public async publicVersionIndex() {
+    const catalog = await this.loadVisibleCatalog();
+    return {
+      fetchedAt: this.catalogExpiresAt - CATALOG_CACHE_MS,
+      versions: Object.fromEntries(Array.from(catalog, ([pkg, version]) => [pkg, version?.toString() ?? null] as const))
+    };
+  }
+
   private loadVisibleCatalog(): Promise<Map<string, bigint | null>> {
     const now = this.now().getTime();
     if (this.catalogPromise && (this.catalogLoading || now < this.catalogExpiresAt)) return this.catalogPromise;
@@ -153,6 +166,7 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
       return catalog;
     }, (error: unknown) => {
       this.catalogLoading = false;
+      this.listingPages.clear();
       // Reuse the rejected snapshot briefly so a batch does not restart the crawl per app.
       this.catalogExpiresAt = this.now().getTime() + CATALOG_ERROR_CACHE_MS;
       throw error;

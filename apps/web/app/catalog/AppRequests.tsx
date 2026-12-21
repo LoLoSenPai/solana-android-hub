@@ -118,39 +118,39 @@ function Candidates({ query, requests, apps }: RequestsProps & { query: string }
 
   return (
     <>
-    <div className={styles.sectionTitle}>
-      <h3>{query ? "Not on Dapport yet" : "Most requested apps"}</h3>
-      <p>Request an app to show the publisher you’re interested. We’ll show you here when it’s available.</p>
-    </div>
-    <ul className={styles.cards}>
-      {candidates.map(app => {
-        const requested = requests.saved?.items.some(item => item.packageName === app.packageName) ?? false;
-        const count = requests.counts.get(app.packageName) ?? app.count;
-        return (
-          <li key={app.packageName} className={styles.card}>
-            <div className={styles.identity} title={app.packageName}>
-              <StoreIcon url={app.iconUrl} name={app.name} />
-              <div>
-                <strong>{app.name}</strong>
-                <span>{app.publisher || app.packageName}</span>
+      <div className={styles.sectionTitle}>
+        <h3>{query ? "Not on Dapport yet" : "Most requested apps"}</h3>
+        <p>Request an app to show the publisher you’re interested. We’ll show you here when it’s available.</p>
+      </div>
+      <ul className={styles.cards}>
+        {candidates.map(app => {
+          const requested = requests.saved?.items.some(item => item.packageName === app.packageName) ?? false;
+          const count = requests.counts.get(app.packageName) ?? app.count;
+          return (
+            <li key={app.packageName} className={styles.card}>
+              <div className={styles.identity} title={app.packageName}>
+                <StoreIcon url={app.iconUrl} name={app.name} />
+                <div>
+                  <strong>{app.name}</strong>
+                  <span>{app.publisher || app.packageName}</span>
+                </div>
               </div>
-            </div>
-            <div className={styles.actions}>
-              <button type="button" className={styles.request} aria-pressed={requested} disabled={!!requests.pending}
-                aria-label={`${requested ? "Remove request for" : "Request"} ${app.name}`}
-                onClick={() => void requests.toggle(app, !requested)}>
-                {requested ? <Check weight="bold" aria-hidden="true" /> : <Plus weight="bold" aria-hidden="true" />}
-                {requests.pending === app.packageName ? "Saving…" : requested ? "Requested" : "Request"}
-                {count > 0 && <span>{count.toLocaleString("en-US")}</span>}
-              </button>
-              <Link href={`/publisher?package=${encodeURIComponent(app.packageName)}`} aria-label={`I publish ${app.name}`}>
-                I publish this app <ArrowUpRight aria-hidden="true" />
-              </Link>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+              <div className={styles.actions}>
+                <button type="button" className={styles.request} aria-pressed={requested} disabled={!!requests.pending}
+                  aria-label={`${requested ? "Remove request for" : "Request"} ${app.name}`}
+                  onClick={() => void requests.toggle(app, !requested)}>
+                  {requested ? <Check weight="bold" aria-hidden="true" /> : <Plus weight="bold" aria-hidden="true" />}
+                  {requests.pending === app.packageName ? "Saving…" : requested ? "Requested" : "Request"}
+                  {count > 0 && <span>{count.toLocaleString("en-US")}</span>}
+                </button>
+                <Link href={`/publisher?package=${encodeURIComponent(app.packageName)}`} aria-label={`I publish ${app.name}`}>
+                  I publish this app <ArrowUpRight aria-hidden="true" />
+                </Link>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
     </>
   );
 }

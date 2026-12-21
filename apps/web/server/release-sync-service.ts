@@ -10,12 +10,11 @@ import { normalizeReleaseMetadata, type NormalizedReleaseMetadata } from "@hub/v
 import { shouldRequestAutomaticValidation } from "./automatic-validation";
 import { confirmedListing, groupReleases, storefront } from "./listing-revisions";
 import { database, hubConfig } from "./runtime";
-import { OfficialSolanaMobileApprovalProvider } from "./solana-mobile-approval-provider";
+import { approvalProvider, warmPublicIndex } from "./public-store-index";
 import { expireStaleBinaryValidations, requestBinaryValidation } from "./validation-service";
 
 const publisherRepository = new PublisherRepository(database);
 const releaseRepository = new ReleaseRepository(database);
-const approvalProvider = new OfficialSolanaMobileApprovalProvider();
 const OFFICIAL_RATING_REFRESH_MS = 6 * 60 * 60 * 1_000;
 
 interface VerifiedReleaseCandidate {
@@ -262,6 +261,7 @@ export async function syncDuePublisherApps(limit = 60, force = false) {
   for (let i = 0; i < targets.length && Date.now() < deadline; i += 3) {
     results.push(...await Promise.all(targets.slice(i, i + 3).map(processTarget)));
   }
+  await warmPublicIndex();
   return results;
 }
 

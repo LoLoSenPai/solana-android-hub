@@ -1,9 +1,10 @@
+import { unstable_cache } from "next/cache";
 import { z } from "zod";
 import { storeIcon } from "../app/catalog/store-icon";
 import { OfficialSolanaMobileApprovalProvider } from "./solana-mobile-approval-provider";
 
 const tracker = "https://seekertracker.com/api/dappstore";
-export const official = new OfficialSolanaMobileApprovalProvider();
+const official = new OfficialSolanaMobileApprovalProvider();
 export const packageNameSchema = z.string().max(255).regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/);
 const label = z.string().trim().min(1).max(255).regex(/^[^\p{Cc}]+$/u);
 const listing = z.object({
@@ -82,6 +83,15 @@ async function loadCandidates() {
   return [...apps.values()];
 }
 
+async function fetchSnapshot() {
+  return { apps: await loadCandidates(), fetchedAt: Date.now() };
+}
+const cachedCandidates = unstable_cache(
+  fetchSnapshot,
+  ["public-request-candidates-v1"],
+  { revalidate: 600 }
+);
+const maxAge = 24 * 60 * 60_000;
 let snapshot: { apps: RequestCandidate[]; fetchedAt: number } | undefined;
 let refresh: Promise<RequestCandidate[]> | undefined;
 let retryAt = 0;
@@ -90,9 +100,9 @@ export async function requestCandidates() {
   const now = Date.now();
   if (snapshot && now - snapshot.fetchedAt < 10 * 60_000) return snapshot.apps;
   if (now >= retryAt) {
-    refresh ??= loadCandidates().then((apps) => {
-      snapshot = { apps, fetchedAt: Date.now() };
-      return apps;
+    refresh ??= cachedCandidates().then(async (result) => {
+      snapshot = Date.now() - result.fetchedAt < maxAge ? result : await fetchSnapshot();
+      return snapshot.apps;
     }).finally(() => { refresh = undefined; });
     try {
       return await refresh;
@@ -100,7 +110,7 @@ export async function requestCandidates() {
       retryAt = Date.now() + 30_000;
     }
   }
-  if (snapshot && now - snapshot.fetchedAt < 24 * 60 * 60_000) return snapshot.apps;
+  if (snapshot && now - snapshot.fetchedAt < maxAge) return snapshot.apps;
   throw new Error("Search unavailable");
 }
 

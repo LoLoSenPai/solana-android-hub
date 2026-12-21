@@ -1,5 +1,6 @@
 import { getAppRequestCounts } from "./app-requests";
-import { official, requestCandidates } from "./app-requests-catalog";
+import { requestCandidates } from "./app-requests-catalog";
+import { lookupPublicRelease } from "./public-store-index";
 import { listCatalog } from "./catalog-service";
 import { listingCheckSchema } from "../app/publisher/publisher-preview";
 
@@ -23,7 +24,7 @@ async function findTrackerMetadata(packageName: string) {
 
 export async function checkPublisherListing(packageName: string) {
   const [lookup, catalog, counts] = await Promise.all([
-    official.lookupLatestVisibleRelease(packageName).catch(() => null),
+    lookupPublicRelease(packageName).catch(() => null),
     listCatalog({ channel: "approved" }),
     getAppRequestCounts([packageName])
   ]);

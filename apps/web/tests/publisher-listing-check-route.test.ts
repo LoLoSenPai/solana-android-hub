@@ -8,8 +8,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../server/app-requests", () => ({ allowAppRequest: mocks.allow, getAppRequestCounts: mocks.counts }));
 vi.mock("../server/app-requests-catalog", async (importOriginal) => ({
   ...await importOriginal<typeof CatalogSources>(),
-  official: { lookupLatestVisibleRelease: mocks.official }, requestCandidates: mocks.candidates
+  requestCandidates: mocks.candidates
 }));
+vi.mock("../server/public-store-index", () => ({ lookupPublicRelease: mocks.official }));
 vi.mock("../server/catalog-service", () => ({ listCatalog: mocks.catalog }));
 
 const packageName = "app.hillside";

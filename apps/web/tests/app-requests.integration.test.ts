@@ -5,6 +5,7 @@ import { getAppRequestCounts, setAppRequest } from "../server/app-requests";
 import { database } from "../server/runtime";
 
 const mocks = vi.hoisted(() => ({ lookup: vi.fn(), catalogue: vi.fn() }));
+vi.mock("next/cache", () => ({ unstable_cache: (read: () => unknown) => read }));
 vi.mock("../server/solana-mobile-approval-provider", () => ({
   OfficialSolanaMobileApprovalProvider: class { lookupLatestVisibleRelease = mocks.lookup; }
 }));
