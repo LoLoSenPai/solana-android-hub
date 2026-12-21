@@ -252,12 +252,12 @@ export class ReleaseRepository {
         // The APK callback may have arrived hours before the store listing.
         await tx`
           update hub.releases r set publication_status = 'published', published_at = coalesce(r.published_at, now()), updated_at = now()
-          from hub.apps a join hub.distribution_consents dc on dc.app_id = a.id
+          from hub.apps a join hub.automatic_distribution_consents dc on dc.app_id = a.id
           where r.id = ${target.id} and r.app_id = a.id and r.validation_status = 'server_binary_valid'
             and r.publication_status in ('unpublished','preview') and r.quarantine_code is null
             and a.claim_status = 'verified' and a.distribution_enabled and a.suspended_at is null and a.revoked_at is null
-            and a.release_policy = 'automatic' and dc.release_policy = 'automatic' and dc.status = 'active'
-            and dc.environment = ${input.environment ?? "production"}::hub.app_environment and dc.superseded_at is null
+            and a.release_policy = 'automatic'
+            and dc.environment = ${input.environment ?? "production"}::hub.app_environment
         `;
       }
       if (currentOfficial.some((entry) => entry.release_id !== target?.id)) {

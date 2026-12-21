@@ -31,7 +31,7 @@ export default function DistributionTermsPage() {
 
         <h2>Automatic publication</h2>
         <p>New authorizations cover the current release and future updates for this app. Dapport may publish a version automatically only after confirming that version in the official Solana Mobile dApp Store catalogue and completing its own metadata and APK checks. Creating a Release NFT alone does not qualify a version for publication.</p>
-        <p>Existing manual authorizations still require you to publish each eligible release. Switching to automatic publication requires a new signed authorization for that app.</p>
+        <p>If you previously chose manual publication, each release waits for you to publish it. You can switch by signing in the publisher workspace or by separately confirming automatic distribution with Dapport. A separate confirmation applies only to the existing authorization for that app. Removing the app ends both permissions.</p>
 
         <h2>Revocation</h2>
         <p>You may revoke permission at any time by choosing Remove in the publisher workspace and confirming removal. Dapport removes the listing and stops distributing updates. This does not remove copies users already installed or affect files held by third-party hosting providers.</p>

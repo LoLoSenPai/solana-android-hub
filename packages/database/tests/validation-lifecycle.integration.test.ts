@@ -24,6 +24,8 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
         await sql`delete from hub.release_approvals where release_id in (select r.id from hub.releases r
             join hub.apps a on a.id = r.app_id where a.publisher_id = ${publisher})`;
         await sql`delete from hub.sync_jobs where app_id in (select id from hub.apps where publisher_id = ${publisher})`;
+        await sql`delete from hub.distribution_automation_grants where consent_id in (
+          select dc.id from hub.distribution_consents dc join hub.apps a on a.id = dc.app_id where a.publisher_id = ${publisher})`;
         await sql`delete from hub.distribution_consents where app_id in (select id from hub.apps where publisher_id = ${publisher})`;
         await sql`delete from hub.releases where app_id in (select id from hub.apps where publisher_id = ${publisher})`;
         await sql`delete from hub.apps where publisher_id = ${publisher}`;
@@ -63,14 +65,22 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
         evidence_hash, evidence_snapshot, verified_at)
         values (${appId}, ${walletId}, 'verified', 'update_authority', 1, ${digest}, '{}'::jsonb, now())`;
     }
-    if (consent) {
-      await sql`insert into hub.distribution_consents (app_id, publisher_wallet_id, environment, message,
-        signature, nonce_hash, scopes, release_policy, terms_version, issued_at, signing_expires_at, verified_at)
-        values (${appId}, ${walletId}, ${environment}::hub.app_environment, 'QA consent', 'QA signature', ${Buffer.from(suffix)},
-          array['facilitate_apk_installation','list_app','monitor_future_releases','use_public_metadata'],
-          'automatic', 'qa', now(), now() + interval '10 minutes', now())`;
-    }
+    if (consent) await insertConsent({ appId, walletId }, environment, "automatic");
     return { publisherId, walletId, appId, releaseId, packageName: `qa.integration.p${suffix}`, mint };
+  }
+
+  async function insertConsent(
+    app: { appId: string; walletId: string },
+    environment: "local" | "production",
+    releasePolicy: "automatic" | "manual"
+  ) {
+    const id = randomUUID();
+    await sql`insert into hub.distribution_consents (id, app_id, publisher_wallet_id, environment, message,
+      signature, nonce_hash, scopes, release_policy, terms_version, issued_at, signing_expires_at, verified_at)
+      values (${id}, ${app.appId}, ${app.walletId}, ${environment}::hub.app_environment, 'QA consent', 'QA signature',
+        ${Buffer.from(id.replaceAll("-", ""))}, array['facilitate_apk_installation','list_app','monitor_future_releases','use_public_metadata'],
+        ${releasePolicy}::hub.release_policy, 'qa', now(), now() + interval '10 minutes', now())`;
+    return id;
   }
 
   async function releaseState(releaseId: string) {
@@ -132,6 +142,70 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
     expect(await live()).toHaveLength(1);
     await sql`update hub.distribution_consents set status='revoked' where app_id=${f.appId}`;
     expect(await live()).toHaveLength(0);
+  });
+
+  describe.each(["APK first", "store first"] as const)("production automation with signed manual consent (%s)", (order) => {
+    it.each([
+      "active grant",
+      "no grant",
+      "revoked grant",
+      "grant for another environment",
+      "grant for a superseded consent",
+      "manual app with grant",
+      "manual app without grant"
+    ] as const)("handles %s", async (scenario) => {
+      const f = await fixture(false, "production");
+      let consentId = await insertConsent(f, "production", "manual");
+      const manualApp = scenario === "manual app with grant" || scenario === "manual app without grant";
+      if (manualApp) await sql`update hub.apps set release_policy = 'manual' where id = ${f.appId}`;
+
+      const grantConsentId = scenario === "grant for another environment"
+        ? await insertConsent(f, "local", "manual")
+        : consentId;
+      if (scenario !== "no grant" && scenario !== "manual app without grant") {
+        await sql`insert into hub.distribution_automation_grants (consent_id, recorded_by, reason)
+          values (${grantConsentId}, 'QA operator', 'Publisher approved automation')`;
+      }
+
+      const releases = new ReleaseRepository(sql);
+      const confirmStore = async () => {
+        await expect(releases.reconcileOfficialStoreApproval({
+          appId: f.appId, packageName: f.packageName, versionCode: 1n, sourceReference: "qa", evidence: {},
+          environment: "production"
+        })).resolves.toBe("verified");
+      };
+      const validateApk = async () => {
+        const { manifest } = await repository.createBinaryRun(f.releaseId, f.publisherId);
+        await expect(repository.completeBinaryRun({ ...callback(manifest.runId), environment: "production" }))
+          .resolves.toBe("succeeded");
+      };
+      const [first, second] = order === "APK first" ? [validateApk, confirmStore] : [confirmStore, validateApk];
+      await first();
+      expect(await releaseState(f.releaseId)).toMatchObject({ publication_status: "unpublished", published_at: null });
+
+      if (scenario === "revoked grant") {
+        await sql`update hub.distribution_automation_grants set revoked_at = now() where consent_id = ${grantConsentId}`;
+      }
+      if (scenario === "grant for a superseded consent") {
+        await sql`update hub.distribution_consents set status = 'superseded', superseded_at = now() where id = ${consentId}`;
+        consentId = await insertConsent(f, "production", "manual");
+      }
+
+      await second();
+      const automaticallyPublished = scenario === "active grant";
+      expect(await releaseState(f.releaseId)).toMatchObject({
+        validation_status: "server_binary_valid",
+        publication_status: automaticallyPublished ? "published" : "unpublished",
+        published_at: automaticallyPublished ? expect.any(Date) : null
+      });
+      const [consent] = await sql`select message, signature, release_policy, status from hub.distribution_consents where id = ${consentId}`;
+      expect(consent).toMatchObject({ message: "QA consent", signature: "QA signature", release_policy: "manual", status: "active" });
+
+      if (scenario === "manual app without grant") {
+        await expect(repository.publishValidatedRelease(f.releaseId, f.publisherId, "production"))
+          .resolves.toMatchObject({ id: f.releaseId, publication_status: "published" });
+      }
+    });
   });
 
   it.each(["current", "retained", "missing"])("allows a later store confirmation after reconsent with %s approval", async (proof) => {

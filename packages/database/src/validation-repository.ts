@@ -273,9 +273,8 @@ export class ValidationRepository {
             and r.quarantine_code is null
             and a.claim_status = 'verified' and a.distribution_enabled = true and a.suspended_at is null and a.revoked_at is null
             and exists (
-              select 1 from hub.distribution_consents dc where dc.app_id = a.id
-                and dc.environment = ${input.environment}::hub.app_environment and dc.status = 'active' and dc.superseded_at is null
-                and dc.release_policy = 'automatic'
+              select 1 from hub.automatic_distribution_consents dc where dc.app_id = a.id
+                and dc.environment = ${input.environment}::hub.app_environment
             )
         `;
       }
