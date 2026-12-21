@@ -1,6 +1,6 @@
 import type { CatalogAppDto } from "@hub/api-client";
 import { type Href, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import HUB_ICON from "../../assets/icon.png";
@@ -22,7 +22,7 @@ const VISIBLE_CATEGORIES = CATEGORY_DEFINITIONS.filter((category) => category.id
 export default function CatalogueScreen() {
   const router = useRouter();
   const { focusSearch } = useLocalSearchParams<{ focusSearch?: string }>();
-  const searchInput = useRef<TextInput>(null);
+  const searchInput = useRef<ComponentRef<typeof TextInput>>(null);
   const [apps, setApps] = useState<readonly CatalogAppDto[]>([]);
   const { installedApps, refresh: refreshInstalledApps } = useInstalledApps();
   const [query, setQuery] = useState("");

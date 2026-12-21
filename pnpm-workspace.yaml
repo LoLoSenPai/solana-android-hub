@@ -7,3 +7,8 @@ packages:
 onlyBuiltDependencies:
   - esbuild
   - sharp
+
+# Expo SDK 58's fingerprint utility still requests minimatch 10. Remove when
+# its declared range includes the patched minimatch 11 line.
+overrides:
+  '@expo/fingerprint@0.22.0>minimatch': 11.0.20

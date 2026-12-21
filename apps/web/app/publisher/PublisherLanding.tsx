@@ -3,7 +3,7 @@
 import Form from "next/form";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState, type KeyboardEvent, type Ref } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { MinusCircle } from "@phosphor-icons/react/dist/csr/MinusCircle";
@@ -36,7 +36,7 @@ type LandingProps = {
   busy?: boolean;
   walletCount?: number;
   onConnect?: () => void;
-  triggerRef?: Ref<HTMLButtonElement>;
+  triggerRef?: RefObject<HTMLButtonElement | null>;
 };
 
 export function PublisherLanding({ previewPackage, busy = false, walletCount = 0, onConnect, triggerRef }: LandingProps) {

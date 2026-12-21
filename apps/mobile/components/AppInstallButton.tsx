@@ -1,8 +1,38 @@
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
-import Svg, { Circle } from "react-native-svg";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 import type { useAppInstall } from "@/features/installer/use-app-install";
 
 type Installation = ReturnType<typeof useAppInstall>;
+
+// Rotate a clipped semicircle into each half of the track, clockwise from 12 o'clock.
+function DownloadRing({ percent }: { percent: number }) {
+  return (
+    <View style={ring.track}>
+      {[0, 180].map(start => {
+        const sweep = Math.min(180, Math.max(0, percent * 3.6 - start));
+        if (!sweep) return null;
+        return (
+          <View key={start} style={[ring.bounds, { transform: [{ rotate: `${start}deg` }] }]}>
+            <View style={ring.window}>
+              <View style={[ring.rotor, { transform: [{ rotate: `${sweep}deg` }] }]}>
+                <View style={ring.half}><View style={ring.stroke} /></View>
+              </View>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const circle = { width: 20, height: 20, borderRadius: 10, borderWidth: 3 };
+const ring = StyleSheet.create({
+  track: { ...circle, borderColor: "rgba(1,2,19,0.2)", margin: 1 },
+  bounds: { position: "absolute", top: -3, left: -3, width: 20, height: 20 },
+  window: { marginLeft: 10, width: 10, height: 20, overflow: "hidden" },
+  rotor: { marginLeft: -10, width: 20, height: 20 },
+  half: { width: 10, height: 20, overflow: "hidden" },
+  stroke: { ...circle, borderColor: "#010213" }
+});
 
 export function AppInstallButton({ installation, compact = false }: { installation: Installation; compact?: boolean }) {
   const { action, stage, busy, fraction, visibility } = installation;
@@ -40,10 +70,7 @@ export function AppInstallButton({ installation, compact = false }: { installati
           accessibilityValue={{ min: 0, max: 100, now: percent }}
           className="mr-2"
         >
-          <Svg width={22} height={22} viewBox="0 0 24 24">
-            <Circle cx={12} cy={12} r={9} fill="none" stroke="#010213" strokeOpacity={0.2} strokeWidth={3} />
-            <Circle cx={12} cy={12} r={9} fill="none" stroke="#010213" strokeWidth={3} strokeLinecap="round" strokeDasharray={Math.PI * 18} strokeDashoffset={Math.PI * 18 * (1 - percent / 100)} rotation={-90} origin="12, 12" />
-          </Svg>
+          <DownloadRing percent={percent} />
         </View>
       ) : disabled ? <ActivityIndicator size="small" color="#010213" style={{ marginRight: 8 }} /> : null}
       <Text className={compact ? "text-sm font-bold text-canvas" : "text-center text-base font-bold text-canvas"}>{compact && downloading ? `${percent}%` : label}</Text>

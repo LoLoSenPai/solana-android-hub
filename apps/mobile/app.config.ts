@@ -41,7 +41,7 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-sqlite",
     "./plugins/with-release-signing",
-    ["expo-build-properties", { android: { compileSdkVersion: 36, targetSdkVersion: 36, minSdkVersion: 26 } }]
+    ["expo-build-properties", { android: { compileSdkVersion: 37, targetSdkVersion: 36, minSdkVersion: 26 } }]
   ],
   experiments: { typedRoutes: true },
   extra: {
