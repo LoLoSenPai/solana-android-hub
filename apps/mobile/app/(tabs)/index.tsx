@@ -84,7 +84,7 @@ export default function DiscoverScreen() {
           onSettings={() => router.push("/settings")}
         />
 
-        <View className="-mt-28 px-4">
+        <View className="-mt-40 px-4">
           {loading ? (
             <View className="items-center rounded-[26px] border border-line bg-surface px-7 py-10">
               <ActivityIndicator color="#77A7FF" />

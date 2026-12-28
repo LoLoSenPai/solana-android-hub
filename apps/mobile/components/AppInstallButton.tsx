@@ -77,7 +77,7 @@ export function AppInstallButton({ installation, compact = false }: { installati
       ) : disabled ? <ActivityIndicator size="small" color="#010213" style={{ marginRight: 8 }} /> : null}
       <Text className={compact ? "text-sm font-bold text-canvas" : "text-center text-base font-bold text-canvas"}>{compact && downloading ? `${percent}%` : label}</Text>
     </Pressable>
-      {downloading || (pending && !compact) ? (
+      {downloading || pending ? (
         <Pressable
           accessibilityRole="button"
           disabled={pending && busy}

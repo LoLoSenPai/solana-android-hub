@@ -371,7 +371,7 @@ export default function AppDetailScreen() {
         shadeOpacity={heroShadeOpacity}
         sharpArtworkOpacity={sharpHeroOpacity}
         onBack={goBack}
-        actionWidth={installation.busy || installation.visibility === "loading" ? 202 : 118}
+        actionWidth={installation.busy || installation.stage === "pending" || installation.visibility === "loading" ? 202 : 118}
         safeTop={insets.top}
       />
       <Animated.View
