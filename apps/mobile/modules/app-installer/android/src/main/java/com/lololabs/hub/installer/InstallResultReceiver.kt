@@ -21,11 +21,12 @@ class InstallResultReceiver : BroadcastReceiver() {
       }
       try {
         checkNotNull(confirmation)
-        // A backgrounded installer task can reopen its old dialog even after
-        // abandonSession. A retry must always prompt for its own session.
-        context.startActivity(
-          confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_HISTORY)
-        )
+        // Android can otherwise bring back a stale installer dialog after
+        // abandonSession: the session ID is an extra, ignored for task matching.
+        // Isolate each prompt without clearing another installer's task.
+        val promptFlags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+          Intent.FLAG_ACTIVITY_MULTIPLE_TASK or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+        context.startActivity(confirmation.addFlags(promptFlags))
       } catch (_: RuntimeException) {
         // A missing/blocked confirmation must never crash the receiver or commit again.
         // If Android still owns the session, keep it visible for explicit cancellation.
