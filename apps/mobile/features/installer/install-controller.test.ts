@@ -15,6 +15,14 @@ const installed = {
   status: "installed" as const, packageName: "com.example", versionCode: "2",
   versionName: "2.0", certificateSha256: "cert",
 };
+const update = {
+  packageName: "com.example", versionCode: "2", certificateSha256: "cert", minSdk: 26,
+  permissions: ["permission"], downloadUrl: "https://example.com/app.apk", byteSize: 123, sha256: "hash",
+};
+const submitted = {
+  operationId: "previous_operation", packageName: "com.example", status: "submitted" as const,
+  statusMessage: null, updatedAt: 0,
+};
 
 function harness(timeout = 3000) {
   let now = 0;
@@ -26,6 +34,8 @@ function harness(timeout = 3000) {
     openInstalledApp: vi.fn(() => Promise.resolve()),
     prepareInstall: vi.fn((operationId: string) => Promise.resolve({ preparedId: "prepared", operationId, ...installed, sha256: "hash", permissions: ["permission"], byteSize: 123 })),
     installPrepared: vi.fn(() => Promise.resolve()),
+    getPendingInstall: vi.fn(() => Promise.resolve(null)),
+    abandonInstall: vi.fn(() => Promise.resolve()),
     getInstallOperation: vi.fn((operationId: string) => Promise.resolve({ operationId, packageName: "com.example", status: "success" as const, statusMessage: null, updatedAt: now })),
     discardPrepared: vi.fn(() => Promise.resolve()),
     cancel: vi.fn(() => Promise.resolve()),
@@ -38,6 +48,112 @@ function harness(timeout = 3000) {
 }
 
 describe("shared install controller", () => {
+  it("recovers a self-update three seconds after foregrounding, without cancelling or committing twice", async () => {
+    const { deps, controller } = harness(15_000);
+    vi.mocked(deps.getInstallOperation).mockImplementation((operationId) => Promise.resolve({ ...submitted, operationId }));
+    const advance = deps.wait;
+    deps.wait = async () => {
+      await advance();
+      if (deps.now() === 1000) await controller.onForeground();
+    };
+    await Promise.all([controller.installUpdate(update), controller.installUpdate(update)]);
+    expect(deps.now()).toBe(4000);
+    expect(controller.getSnapshot()).toMatchObject({ stage: "pending", busy: false });
+    expect(deps.abandonInstall).not.toHaveBeenCalled();
+    await controller.installUpdate(update);
+    expect(deps.prepareInstall).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^hub_update_/), update);
+    expect(deps.installPrepared).toHaveBeenCalledTimes(1);
+    expect(deps.saveInstalledApp).not.toHaveBeenCalled();
+  });
+
+  it("recovers a native session after a JS restart and releases it only when Android confirms cancellation", async () => {
+    const { deps, controller } = harness();
+    vi.mocked(deps.getPendingInstall).mockResolvedValue(submitted);
+    vi.mocked(deps.getInstallOperation).mockResolvedValue(submitted);
+    await controller.refresh();
+    expect(controller.getSnapshot()).toMatchObject({ stage: "pending", busy: false });
+    await controller.install(app);
+    expect(deps.prepareInstall).not.toHaveBeenCalled();
+    await controller.cancel();
+    expect(controller.getSnapshot().stage).toBe("pending");
+    expect(deps.abandonInstall).toHaveBeenCalledExactlyOnceWith(submitted.operationId);
+    vi.mocked(deps.getInstallOperation).mockResolvedValue({ ...submitted, status: "cancelled" });
+    vi.mocked(deps.getPendingInstall).mockResolvedValue(null);
+    await controller.onForeground();
+    expect(controller.getSnapshot()).toMatchObject({ stage: "error", detail: "The installation was cancelled." });
+    expect(deps.saveInstalledApp).not.toHaveBeenCalled();
+    await controller.install(app);
+    expect(deps.installPrepared).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks the Android result before abandoning a request and accepts a racing success once", async () => {
+    const { deps, controller } = harness();
+    vi.mocked(deps.getInstallOperation).mockImplementation((operationId) => Promise.resolve({ ...submitted, operationId }));
+    await controller.install(app);
+    vi.mocked(deps.getInstallOperation).mockImplementation((operationId) => Promise.resolve({ ...submitted, operationId, status: "success" }));
+    vi.mocked(deps.getInstalledPackageInfo).mockResolvedValue(installed);
+    await Promise.all([controller.cancel(), controller.onForeground()]);
+    expect(deps.abandonInstall).not.toHaveBeenCalled();
+    expect(deps.saveInstalledApp).toHaveBeenCalledTimes(1);
+    expect(controller.getSnapshot()).toMatchObject({ stage: "idle", busy: false, installedPackage: installed });
+  });
+
+  it("allows a late Android result after the original poll ended and the screen resumes", async () => {
+    const { deps, controller } = harness();
+    vi.mocked(deps.getInstallOperation).mockImplementation((operationId) => Promise.resolve({
+      ...submitted, operationId, status: deps.now() >= 6000 ? "cancelled" : "submitted",
+    }));
+    await controller.install(app);
+    expect(controller.getSnapshot().stage).toBe("pending");
+    await controller.onForeground();
+    expect(controller.getSnapshot()).toMatchObject({ stage: "error", detail: "The installation was cancelled." });
+    expect(deps.abandonInstall).not.toHaveBeenCalled();
+    expect(deps.installPrepared).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { info: installed, stage: "idle" },
+    { info: { ...installed, versionCode: "1" }, stage: "error" },
+    { info: { ...installed, certificateSha256: "other" }, stage: "error" },
+    { info: { status: "visibility_unknown" as const }, stage: "error" },
+  ])("checks identity on interrupted updates without creating receipts ($stage, $info)", async ({ info, stage }) => {
+    const { deps, controller } = harness();
+    vi.mocked(deps.getInstallOperation).mockImplementation((operationId) => Promise.resolve({ ...submitted, operationId, status: "interrupted" }));
+    vi.mocked(deps.getInstalledPackageInfo).mockResolvedValue(info);
+    await controller.installUpdate(update);
+    expect(controller.getSnapshot()).toMatchObject({ stage, busy: false });
+    expect(deps.saveInstalledApp).not.toHaveBeenCalled();
+  });
+
+  it("does not trap a user when both the callback and operation record are missing", async () => {
+    const { deps, controller } = harness();
+    vi.mocked(deps.getInstallOperation).mockResolvedValue(null);
+    await controller.install(app);
+    expect(controller.getSnapshot()).toMatchObject({ stage: "error", busy: false, installedPackage: null });
+    await controller.install(app);
+    expect(deps.installPrepared).toHaveBeenCalledTimes(2);
+    expect(deps.saveInstalledApp).not.toHaveBeenCalled();
+  });
+
+  it("keeps a self-update cancellation final even if native preparation resolves afterwards", async () => {
+    const { deps, controller } = harness();
+    const prepare = deps.prepareInstall;
+    deps.prepareInstall = async (id, release) => {
+      await controller.cancel();
+      return prepare(id, release);
+    };
+    await controller.installUpdate(update);
+    expect(deps.installPrepared).not.toHaveBeenCalled();
+    expect(deps.discardPrepared).toHaveBeenCalledExactlyOnceWith("prepared");
+    expect(controller.getSnapshot()).toMatchObject({ stage: "idle", busy: false });
+    deps.prepareInstall = prepare;
+    await controller.installUpdate(update);
+    const [first, second] = vi.mocked(prepare).mock.calls;
+    expect(first![0]).not.toBe(second![0]);
+    expect(deps.installPrepared).toHaveBeenCalledTimes(1);
+    expect(deps.saveInstalledApp).not.toHaveBeenCalled();
+  });
+
   it("blocks duplicate synchronous taps and saves only after Android success", async () => {
     const { deps, controller, remove } = harness();
     let finish!: () => void;
@@ -69,9 +185,11 @@ describe("shared install controller", () => {
 
   it("bounds result polling and prevents resubmission while the Android result is pending", async () => {
     const { deps, controller } = harness();
-    vi.mocked(deps.getInstallOperation).mockResolvedValue(null);
+    vi.mocked(deps.getInstallOperation).mockImplementation((operationId) => Promise.resolve({
+      operationId, packageName: "com.example", status: "submitted", statusMessage: null, updatedAt: 0,
+    }));
     await controller.install(app);
-    expect(controller.getSnapshot()).toMatchObject({ stage: "error", busy: false });
+    expect(controller.getSnapshot()).toMatchObject({ stage: "pending", busy: false });
     expect(deps.saveInstalledApp).not.toHaveBeenCalled();
     await controller.install(app);
     expect(deps.installPrepared).toHaveBeenCalledTimes(1);

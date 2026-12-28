@@ -1,4 +1,4 @@
-import { storeIcon } from "@hub/api-client";
+import { projectHandle, storeIcon } from "@hub/api-client";
 import type { BrowseCategory } from "./discovery";
 
 export type RequestItem = {
@@ -7,6 +7,7 @@ export type RequestItem = {
   packageName: string;
   count: number;
   iconUrl?: string | undefined;
+  xHandle?: string | undefined;
 };
 
 const packagePattern = /^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/;
@@ -26,6 +27,7 @@ export function parseRequests(data: unknown, category: BrowseCategory = "all"): 
     return [{
       name: item.name, packageName: item.packageName, count: item.count,
       publisher: "publisher" in item && isLabel(item.publisher) ? item.publisher : null,
+      xHandle: "xHandle" in item ? projectHandle(item.xHandle) : undefined,
       iconUrl: "iconUrl" in item ? storeIcon(item.iconUrl) : undefined
     }];
   });

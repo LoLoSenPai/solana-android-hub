@@ -36,9 +36,9 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)("app requests (PostgreSQL)", () 
   const iconUrl = "https://solanaappstore.com/a/" + "a".repeat(64) + ".png";
   const app = {
     androidPackage: packageName, status: "active", removedAt: null,
-    lastRelease: { displayName: "Hillside - Launcher", publisherDetails: { name: "KLKR Studio" }, icon: { uri: iconUrl } }
+    lastRelease: { displayName: "Hillside - Launcher", publisherDetails: { name: "KLKR Studio", twitter: "@exampleQA", supportEmail: "private@example.org" }, icon: { uri: iconUrl } }
   };
-  const savedItem = { packageName, name: "Hillside - Launcher", publisher: "KLKR Studio", iconUrl, count: 0 };
+  const savedItem = { packageName, name: "Hillside - Launcher", publisher: "KLKR Studio", xHandle: "exampleQA", iconUrl, count: 0 };
   const item = { ...savedItem, category: "productivity" };
   const available = [{ latestRelease: { packageName, previewOnly: false } }];
   const fetchTracker = vi.fn((url: string) => {

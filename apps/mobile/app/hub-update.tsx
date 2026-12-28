@@ -1,21 +1,29 @@
 import { AppInstaller } from "@hub/app-installer";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Pressable, ScrollView, Text, View } from "react-native";
 import { HubSymbol } from "@/components/HubSymbol";
 import { type HubReleaseManifest } from "@/features/hub-update/model";
 import { checkForHubUpdate, expectedHubUpdateRelease } from "@/features/hub-update/service";
-import { installErrorMessage } from "@/features/installer/errors";
+import { usePackageInstall } from "@/features/installer/use-app-install";
+import { getInstallAction } from "@/features/catalog/install-action";
 import { InstallProgress } from "@/features/installer/InstallProgress";
 
-type UpdateStage = "checking" | "current" | "permission" | "ready" | "downloading" | "submitted" | "complete" | "error";
+type UpdateStage = "checking" | "current" | "permission" | "ready" | "error";
 
 export default function HubUpdateScreen() {
-  const [stage, setStage] = useState<UpdateStage>("checking");
+  const [checkStage, setStage] = useState<UpdateStage>("checking");
   const [manifest, setManifest] = useState<HubReleaseManifest | null>(null);
   const [currentVersion, setCurrentVersion] = useState("—");
-  const [detail, setDetail] = useState("Checking the latest signed Dapport release…");
-  const [downloadProgress, setDownloadProgress] = useState(0);
-  const operationId = useMemo(() => `hub_update_${Date.now()}_${Math.random().toString(36).slice(2)}`, []);
+  const [checkDetail, setDetail] = useState("Checking the latest signed Dapport release…");
+  const installation = usePackageInstall(manifest?.packageName);
+  const installed = installation.installedPackage;
+  const isCurrent = manifest && installed && installed.packageName === manifest.packageName
+    && ["current", "newer-installed"].includes(getInstallAction(manifest, installed));
+  const showInstallation = checkStage === "ready" && installation.stage !== "idle";
+  const stage = isCurrent ? "current" : showInstallation ? installation.stage : checkStage;
+  const detail = isCurrent ? `Version ${installed.versionName ?? installed.versionCode} is up to date.`
+    : showInstallation || (checkStage === "ready" && installation.detail) ? installation.detail : checkDetail;
+  const downloadProgress = installation.fraction;
 
   const load = useCallback(async () => {
     setStage("checking");
@@ -51,7 +59,7 @@ export default function HubUpdateScreen() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    if (stage !== "permission") return;
+    if (checkStage !== "permission") return;
     const refreshPermission = () => {
       void AppInstaller.getInstallCapability().then((capability) => {
         if (!capability.canRequestPackageInstalls) return;
@@ -64,62 +72,10 @@ export default function HubUpdateScreen() {
     });
     refreshPermission();
     return () => subscription.remove();
-  }, [manifest?.versionName, stage]);
+  }, [manifest?.versionName, checkStage]);
 
-  useEffect(() => {
-    const subscription = AppInstaller.addListener("onDownloadProgress", (event) => {
-      if (event.operationId !== operationId) return;
-      setDownloadProgress(event.fraction);
-    });
-    return () => subscription.remove();
-  }, [operationId]);
-
-  useEffect(() => {
-    if (stage !== "submitted") return;
-    let active = true;
-    const poll = async () => {
-      while (active) {
-        await new Promise((resolve) => setTimeout(resolve, 1000));
-        const result = await AppInstaller.getInstallOperation(operationId);
-        if (!active || !result || result.status === "submitted") continue;
-        if (result.status === "success") {
-          setStage("complete");
-          setDetail("Android installed the Dapport update.");
-        } else {
-          setStage("error");
-          setDetail(result.statusMessage ?? `Android update ${result.status}.`);
-        }
-        break;
-      }
-    };
-    void poll();
-    return () => { active = false; };
-  }, [operationId, stage]);
-
-  const install = async () => {
-    if (!manifest) return;
-    try {
-      setStage("downloading");
-      setDownloadProgress(0);
-      setDetail("Downloading the update…");
-      const prepared = await AppInstaller.prepareInstall(operationId, expectedHubUpdateRelease(manifest));
-      setDetail("Download complete. Opening Android…");
-      await AppInstaller.installPrepared(prepared.preparedId);
-      setStage("submitted");
-    } catch (cause) {
-      setStage("error");
-      setDetail(installErrorMessage(cause));
-    }
-  };
-
-  const cancel = async () => {
-    await AppInstaller.cancel(operationId);
-    setStage("ready");
-    setDownloadProgress(0);
-    setDetail(`Version ${manifest?.versionName ?? ""} is ready when you are.`);
-  };
-
-  const busy = stage === "checking" || stage === "downloading" || stage === "submitted";
+  const install = () => manifest && installation.installUpdate(expectedHubUpdateRelease(manifest));
+  const busy = stage === "checking" || installation.busy;
 
   return (
     <ScrollView className="flex-1 bg-canvas" contentContainerClassName="p-5 pb-14" showsVerticalScrollIndicator={false}>
@@ -131,7 +87,7 @@ export default function HubUpdateScreen() {
       <Text className="mt-3 leading-6 text-muted">Download the new version here, then confirm the update in Android.</Text>
 
       <View className="mt-7 overflow-hidden rounded-[26px] border border-line bg-surface">
-        <VersionRow label="Installed" value={currentVersion} />
+        <VersionRow label="Installed" value={installed?.versionName ?? installed?.versionCode ?? currentVersion} />
         <VersionRow label="Available" value={manifest?.versionName ?? "—"} last />
       </View>
 
@@ -156,7 +112,7 @@ export default function HubUpdateScreen() {
       ) : null}
 
       <View className={stage === "error" ? "mt-5 flex-row rounded-[22px] border border-warning bg-surface p-4" : "mt-5 flex-row rounded-[22px] border border-line bg-raised p-4"}>
-        <HubSymbol name={stage === "error" ? "error" : stage === "current" || stage === "complete" ? "check_circle" : "info"} size={22} color={stage === "error" ? "#FFC857" : "#77A7FF"} />
+        <HubSymbol name={stage === "error" ? "error" : stage === "current" ? "check_circle" : "info"} size={22} color={stage === "error" ? "#FFC857" : "#77A7FF"} />
         <Text className={stage === "error" ? "ml-3 flex-1 leading-6 text-warning" : "ml-3 flex-1 leading-6 text-muted"}>{detail}</Text>
       </View>
 
@@ -166,17 +122,27 @@ export default function HubUpdateScreen() {
           <Text className="text-center font-bold text-canvas">Allow Dapport updates</Text>
         </Pressable>
       ) : null}
-      {stage === "ready" ? (
+      {(stage === "ready" || stage === "permission-granted" || (stage === "error" && showInstallation)) && !busy ? (
         <Pressable className="mt-7 rounded-[18px] bg-mint p-4 active:opacity-80" onPress={() => void install()}>
-          <Text className="text-center font-bold text-canvas">Download and update</Text>
+          <Text className="text-center font-bold text-canvas">{stage === "error" ? "Try again" : "Download and update"}</Text>
         </Pressable>
       ) : null}
       {stage === "downloading" ? (
-        <Pressable className="mt-4 rounded-[18px] border border-line p-4 active:bg-surface" onPress={() => void cancel()}>
+        <Pressable className="mt-4 rounded-[18px] border border-line p-4 active:bg-surface" onPress={() => void installation.cancel()}>
           <Text className="text-center font-bold text-ink">Cancel download</Text>
         </Pressable>
       ) : null}
-      {stage === "error" ? (
+      {stage === "pending" && !busy ? (
+        <View className="mt-5 gap-3">
+          <Pressable className="rounded-[18px] bg-mint p-4 active:opacity-80" onPress={() => void installation.refresh()}>
+            <Text className="text-center font-bold text-canvas">Check installation</Text>
+          </Pressable>
+          <Pressable className="rounded-[18px] border border-line p-4 active:bg-surface" onPress={() => void installation.cancel()}>
+            <Text className="text-center font-bold text-ink">Cancel installation</Text>
+          </Pressable>
+        </View>
+      ) : null}
+      {stage === "error" && !showInstallation ? (
         <Pressable className="mt-7 rounded-[18px] border border-line p-4 active:bg-surface" onPress={() => void load()}>
           <Text className="text-center font-bold text-ink">Try again</Text>
         </Pressable>

@@ -32,8 +32,34 @@
 .backdrop, .cover { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .backdrop img { width: 100%; height: 100%; object-fit: cover; filter: blur(44px); opacity: .26; }
 .cover { height: var(--height); opacity: var(--art-opacity); filter: blur(var(--art-blur, 0px)); }
-.cover img { height: 100%; width: 76%; margin-left: auto; object-fit: cover; object-position: 50% 48%; mask-image: linear-gradient(90deg, transparent, #000 32%); }
-.cover::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg,#0c1420eb, #101621bb 29%, #10162144 47%, transparent 64%), linear-gradient(0deg,#0a1220a8,transparent 26%); }
+.cover img {
+  display: block;
+  height: min(100%, 27vw);
+  width: 53%;
+  position: relative;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: auto;
+  object-fit: cover;
+  object-position: center;
+  mask-image: linear-gradient(90deg, transparent, #000 7%),
+    linear-gradient(0deg, transparent, #000 12% 88%, transparent);
+  mask-composite: intersect;
+}
+.cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, #0c1420cc, #0e1621b3 39%, transparent 51%),
+    linear-gradient(0deg, #0a1220b0, transparent 26%);
+}
+@media (min-width: 1500px) {
+  .cover img {
+    width: 810px;
+    margin-left: calc(50% - 60px);
+    mask-image: linear-gradient(90deg, transparent, #000 8% 92%, transparent);
+  }
+}
 .expanded, .body, .mobileIntro { width: var(--frame); margin-inline: auto; }
 .expanded { position: relative; height: var(--height); display: flex; align-items: center; }
 .back { position: absolute; top: 12px; left: 0; z-index: 2; display: inline-flex; align-items: center; gap: 6px; height: 40px; color: #f3f6fb; font-size: 13px; white-space: nowrap; }
@@ -98,6 +124,7 @@
 @media (701px <= width <= 900px) {
   .stage { --height: 335px; }
   .identity { width: 55%; }
+  .cover img { width: 49%; height: 24vw; top: 44%; }
   .title { font-size: 40px; }
   .install { width: 148px; }
   .body { gap: 22px; }
@@ -108,7 +135,7 @@
   .stage { --cover-h: min(50vw, 249px); --height: calc(var(--cover-h) + 57px); border: 0; background: var(--paper); }
   .backdrop { height: var(--dock); opacity: var(--compact-opacity); }
   .cover { height: var(--cover-h); background: #131e2b; }
-  .cover img { width: 100%; mask-image: none; }
+  .cover img { width: 100%; height: 100%; mask-image: none; }
   .cover::after { display: none; }
   .expanded { display: block; }
   .back { top: 10px; }

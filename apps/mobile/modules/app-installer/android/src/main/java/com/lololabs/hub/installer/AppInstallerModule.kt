@@ -173,7 +173,17 @@ class AppInstallerModule : Module() {
         setSize(file.length())
         if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
       }
-      val sessionId = packageInstaller.createSession(params)
+      // Claim the opaque ID once, even if two callers reach Android concurrently.
+      if (!prepared.remove(preparedId, record)) {
+        throw InstallerException("PREPARED_APK_NOT_FOUND", "Prepared APK was already consumed")
+      }
+      val sessionId = try {
+        packageInstaller.createSession(params)
+      } catch (error: Throwable) {
+        file.delete()
+        throw InstallerException("PACKAGE_INSTALLER_SUBMISSION_FAILED", "PackageInstaller could not create the session", error)
+      }
+      var registered = false
       try {
         packageInstaller.openSession(sessionId).use { session ->
           FileInputStream(file).use { input ->
@@ -184,19 +194,22 @@ class AppInstallerModule : Module() {
           }
           val resultIntent = Intent(context, InstallResultReceiver::class.java).apply {
             putExtra(InstallResultReceiver.EXTRA_OPERATION_ID, record.operationId)
-            putExtra(InstallResultReceiver.EXTRA_PACKAGE_NAME, record.expected.packageName)
           }
           val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
           val pending = PendingIntent.getBroadcast(context, sessionId, resultIntent, flags)
-          InstallOperationStore.put(context, record.operationId, record.expected.packageName, "submitted", null)
+          InstallOperationStore.submit(context, record.operationId, record.expected.packageName, sessionId)
+          registered = true
           session.commit(pending.intentSender)
         }
       } catch (error: Throwable) {
-        packageInstaller.abandonSession(sessionId)
+        runCatching { packageInstaller.abandonSession(sessionId) }
+        if (registered && runCatching { packageInstaller.getSessionInfo(sessionId) == null }.getOrDefault(false)) {
+          InstallOperationStore.finish(context, record.operationId, "failure", null)
+        }
+        if (error is InstallerException) throw error
         throw InstallerException("PACKAGE_INSTALLER_SUBMISSION_FAILED", "PackageInstaller rejected the session", error)
       } finally {
         file.delete()
-        prepared.remove(preparedId)
       }
       mapOf(
         "operationId" to record.operationId,
@@ -208,6 +221,15 @@ class AppInstallerModule : Module() {
 
     AsyncFunction("getInstallOperation") { operationId: String ->
       InstallOperationStore.get(requireContext(), operationId)
+    }
+
+    AsyncFunction("getPendingInstall") { packageName: String ->
+      requireValidPackageName(packageName)
+      InstallOperationStore.pending(requireContext(), packageName)
+    }
+
+    AsyncFunction("abandonInstall") { operationId: String ->
+      InstallOperationStore.abandon(requireContext(), operationId)
     }
 
     AsyncFunction("cancel") { operationId: String ->

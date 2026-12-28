@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import { normalizeCatalogCategory, type CatalogCategory } from "@hub/domain";
 import { z } from "zod";
-import { storeIcon } from "@hub/api-client";
+import { projectHandle, storeIcon } from "@hub/api-client";
 import { OfficialSolanaMobileApprovalProvider } from "./solana-mobile-approval-provider";
 
 const tracker = "https://seekertracker.com/api/dappstore";
@@ -17,13 +17,14 @@ const listing = z.object({
     displayName: label,
     icon: z.object({ uri: z.string() }).nullish().catch(null),
     androidDetails: z.object({ version: label, versionCode: z.int().positive() }).nullish().catch(null),
-    publisherDetails: z.object({ name: label.catch("") }).nullish()
+    publisherDetails: z.object({ name: label.catch(""), twitter: z.unknown().optional() }).nullish()
   })
 }).transform(({ androidPackage, lastRelease, rating }) => ({
   packageName: androidPackage,
   reviews: rating?.reviewsByRating.reduce((sum, n) => sum + n, 0) ?? 0,
   name: lastRelease.displayName,
   publisher: lastRelease.publisherDetails?.name || null,
+  xHandle: projectHandle(lastRelease.publisherDetails?.twitter),
   iconUrl: storeIcon(lastRelease.icon?.uri),
   versionName: lastRelease.androidDetails?.version,
   versionCode: lastRelease.androidDetails?.versionCode.toString()
@@ -32,6 +33,7 @@ export type RequestCandidate = {
   packageName: string;
   name: string;
   publisher: string | null;
+  xHandle?: string | undefined;
   category?: CatalogCategory;
   reviews?: number;
   iconUrl?: string | undefined;
@@ -112,7 +114,7 @@ async function fetchSnapshot() {
 }
 const cachedCandidates = unstable_cache(
   fetchSnapshot,
-  ["public-request-candidates-v3"],
+  ["public-request-candidates-v4"],
   { revalidate: 600 }
 );
 const maxAge = 24 * 60 * 60_000;

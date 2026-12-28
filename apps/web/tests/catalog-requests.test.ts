@@ -66,13 +66,17 @@ describe("app requests in this browser", () => {
   });
 
   it("offers an optional invitation only after requesting and keeps removal and publisher actions", () => {
-    const render = (requested: boolean) => renderToStaticMarkup(createElement(CandidateCard, {
-      app: { ...app, publisher: "Publisher", count: 1 },
+    const render = (requested: boolean, xHandle?: string) => renderToStaticMarkup(createElement(CandidateCard, {
+      app: { ...app, publisher: "Publisher", count: 1, xHandle },
       requests: { ...requests, saved: requested ? { visitorId: crypto.randomUUID(), updates: true, items: [app] } : null }
     }));
     expect(render(false)).not.toContain("Invite developer");
+    expect(render(false, "dev")).not.toContain("x.com/intent");
+    expect(render(true, "dev")).toContain("Mention @dev on X");
+    expect(render(true, "dev")).toContain("https://x.com/intent/tweet?");
     const markup = render(true);
     expect(markup).toContain("Invite developer");
+    expect(markup).not.toContain("x.com/intent");
     expect(markup).toContain("Remove request for Puzzle");
     expect(markup).toContain('href="/publisher?package=org.example.game"');
     expect(markup).toContain("I publish this app");

@@ -28,6 +28,8 @@ describe("requested apps", () => {
     const app = { name: "Launcher", publisher: null, packageName: "app.launcher", count: 0 };
     expect(parseRequests({ items: [null, {}, app, { ...app, count: -1 }] })).toEqual([app]);
     expect(parseRequests({})).toEqual([]);
+    expect(parseRequests({ items: [{ ...app, xHandle: "@DevTeam" }] })[0]?.xHandle).toBe("DevTeam");
+    expect(parseRequests({ items: [{ ...app, xHandle: "@one @two" }] })[0]?.xHandle).toBeUndefined();
   });
   it("can safely repeat a request or its removal", () => {
     expect(requestedPackages(["one"], "one", true)).toEqual(["one"]);

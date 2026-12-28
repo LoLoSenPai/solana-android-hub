@@ -1,4 +1,4 @@
-import { catalogCategorySchema, requestCandidatesPath } from "@hub/api-client";
+import { catalogCategorySchema, projectHandle, requestCandidatesPath } from "@hub/api-client";
 import { z } from "zod";
 import { storeIcon } from "./store-icon";
 
@@ -13,6 +13,7 @@ const savedRequests = z.object({
   items: z.array(savedApp)
 });
 const candidate = savedApp.extend({
+  xHandle: z.unknown().transform(projectHandle).optional(),
   iconUrl: z.unknown().transform(storeIcon).optional(),
   publisher: z.string().nullable(),
   category: catalogCategorySchema.nullish(),

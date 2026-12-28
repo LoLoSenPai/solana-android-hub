@@ -1,5 +1,5 @@
 import { z } from "zod";
-export { developerInvite, publicAppUrl, requestCandidatesPath, storeIcon } from "./discovery";
+export { developerInvite, projectHandle, publicAppUrl, requestCandidatesPath, storeIcon, xInviteUrl } from "./discovery";
 import {
   CATALOG_CATEGORIES,
   CATALOG_SORTS,
@@ -107,6 +107,7 @@ export const catalogAppDtoSchema = z.object({
   publisher: catalogPublisherDtoSchema.nullable().optional(),
   solanaMobileRating: solanaMobileRatingDtoSchema.nullable().default(null),
   solanaMobileStore: solanaMobileStoreDtoSchema.nullable().default(null),
+  firstPublishedAt: z.iso.datetime().nullish(),
   releaseUpdatedAt: z.iso.datetime().nullable().default(null),
   latestRelease: releaseDtoSchema
 });

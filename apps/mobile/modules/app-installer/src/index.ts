@@ -47,7 +47,7 @@ export interface InstallSubmission {
 export interface InstallOperation {
   operationId: string;
   packageName: string;
-  status: "submitted" | "success" | "cancelled" | "blocked" | "invalid" | "incompatible" | "conflict" | "storage" | "timeout" | "failure";
+  status: "submitted" | "success" | "cancelled" | "blocked" | "invalid" | "incompatible" | "conflict" | "storage" | "timeout" | "interrupted" | "failure";
   statusMessage: string | null;
   updatedAt: number;
 }
@@ -70,6 +70,8 @@ interface NativeAppInstallerModule {
   prepareInstall(operationId: string, expected: ExpectedRelease): Promise<PreparedApk>;
   installPrepared(preparedId: string): Promise<InstallSubmission>;
   getInstallOperation(operationId: string): Promise<InstallOperation | null>;
+  getPendingInstall(packageName: string): Promise<InstallOperation | null>;
+  abandonInstall(operationId: string): Promise<void>;
   cancel(operationId: string): Promise<void>;
   discardPrepared(preparedId: string): Promise<void>;
   addListener(eventName: "onDownloadProgress", listener: (event: DownloadProgressEvent) => void): { remove(): void };

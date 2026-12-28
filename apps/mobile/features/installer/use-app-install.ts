@@ -22,6 +22,8 @@ function controllerFor(packageName: string) {
       prepareInstall: (id, release) => AppInstaller.prepareInstall(id, release),
       installPrepared: (id) => AppInstaller.installPrepared(id),
       getInstallOperation: (id) => AppInstaller.getInstallOperation(id),
+      getPendingInstall: (name) => AppInstaller.getPendingInstall(name),
+      abandonInstall: (id) => AppInstaller.abandonInstall(id),
       discardPrepared: (id) => AppInstaller.discardPrepared(id),
       cancel: (id) => AppInstaller.cancel(id),
       addListener: (event, listener) => AppInstaller.addListener(event, listener),
@@ -37,28 +39,32 @@ const emptyController = {
   subscribe: () => () => undefined,
   getSnapshot: () => emptyInstallState,
   refresh: noRefresh,
+  onForeground: noRefresh,
   install: noRefresh,
+  installUpdate: noRefresh,
   open: noRefresh,
   cancel: noRefresh,
 };
 
-export function useAppInstall(app: CatalogAppDto | null) {
-  const controller = app ? controllerFor(app.latestRelease.packageName) : emptyController;
+export function usePackageInstall(packageName?: string) {
+  const controller = packageName ? controllerFor(packageName) : emptyController;
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot);
-  const refresh = app ? controller.refresh : noRefresh;
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
+  const { refresh, onForeground } = controller;
+  useFocusEffect(useCallback(() => { void onForeground(); }, [onForeground]));
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") void refresh();
+      if (next === "active") void onForeground();
     });
     return () => subscription.remove();
-  }, [refresh]);
+  }, [onForeground]);
+  return { ...state, refresh, install: controller.install, installUpdate: controller.installUpdate, cancel: controller.cancel, open: controller.open };
+}
+
+export function useAppInstall(app: CatalogAppDto | null) {
+  const state = usePackageInstall(app?.latestRelease.packageName);
   return {
     ...state,
     action: app ? getInstallAction(app.latestRelease, state.installedPackage ?? undefined) : "install" as const,
-    refresh,
-    install: () => app ? controller.install(app) : Promise.resolve(),
-    open: () => app ? controller.open() : Promise.resolve(),
-    cancel: () => app ? controller.cancel() : Promise.resolve(),
+    install: () => app ? state.install(app) : Promise.resolve(),
   };
 }

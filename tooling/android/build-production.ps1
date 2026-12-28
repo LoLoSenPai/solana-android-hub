@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-  [string]$VersionName = "0.6.2",
-  [int]$VersionCode = 19,
+  [string]$VersionName = "0.6.3",
+  [int]$VersionCode = 20,
   [string]$ShortWorkspace = "C:\hubb03",
   [switch]$ReuseAndroidProject
 )
@@ -28,7 +28,7 @@ function Assert-Path([string]$Path, [string]$Label) {
 }
 
 function Sync-Directory([string]$Source, [string]$Destination, [string[]]$ExcludedDirectories) {
-  $arguments = @($Source, $Destination, "/MIR", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/XF", ".env", ".env.*")
+  $arguments = @($Source, $Destination, "/MIR", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/R:2", "/W:2", "/XF", ".env", ".env.*")
   if ($ExcludedDirectories.Count -gt 0) {
     $arguments += "/XD"
     $arguments += $ExcludedDirectories
@@ -91,14 +91,15 @@ try {
     (Join-Path $mobileSource $installerBuild),
     (Join-Path $ShortWorkspace "apps\mobile\$installerBuild"),
     (Join-Path $mobileSource "ios"),
-    (Join-Path $mobileSource "node_modules"),
+    # Exclude nested pnpm junctions as well as the app's own dependencies.
+    "node_modules",
     (Join-Path $mobileSource ".expo"),
-    (Join-Path $mobileSource ".turbo")
+    ".turbo"
   )
   Sync-Directory $packagesSource (Join-Path $ShortWorkspace "packages") @(
-    (Join-Path $packagesSource "node_modules"),
+    "node_modules",
     (Join-Path $packagesSource "dist"),
-    (Join-Path $packagesSource ".turbo")
+    ".turbo"
   )
 
   $securePassword = Import-Clixml -LiteralPath $credentialPath
@@ -156,6 +157,8 @@ try {
   Copy-Item -LiteralPath $builtApk -Destination $artifactPath -Force
   Assert-ApkDexContains $artifactPath @(
     "getCurrentAppInfo",
+    "getPendingInstall",
+    "abandonInstall",
     "openInstalledApp",
     "getInstallCapability",
     "onDownloadProgress",

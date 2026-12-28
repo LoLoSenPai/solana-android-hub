@@ -116,7 +116,14 @@
 .actions .request:hover { background: #a4e7fc; text-decoration: none; }
 .actions .request[aria-pressed=true] { background: #1b3c3a; color: #9ee6d7; }
 .invitation { margin-top: 8px; border-top: 1px solid var(--da-stroke); }
-.invitation button { display: flex; align-items: center; gap: 7px; }
+.inviteActions { display: flex; align-items: center; justify-content: space-between; gap: 0 12px; flex-wrap: wrap; }
+.inviteActions button, .inviteActions a {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px;
+  font-size: .82rem; font-weight: 650; text-decoration: none;
+}
+.inviteActions a:hover { text-decoration: underline; }
+.inviteActions a + button { color: #b6cadd; }
+.inviteActions svg { flex: none; }
 .invitation textarea {
   display: block;
   width: 100%;

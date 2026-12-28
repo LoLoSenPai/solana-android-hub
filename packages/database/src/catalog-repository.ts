@@ -46,6 +46,7 @@ export interface CatalogAppRecord {
     minSdk: number;
     targetSdk: number | null;
   };
+  firstPublishedAt?: Date | null;
   releaseUpdatedAt: Date;
 }
 
@@ -90,6 +91,7 @@ interface CatalogRow {
   validation_status: ReleaseCandidate["validationStatus"];
   publication_status: ReleaseCandidate["publicationStatus"];
   approval_status: ApprovalStatus | null;
+  first_published_at: Date | null;
   release_updated_at: Date;
 }
 
@@ -142,8 +144,11 @@ export class CatalogRepository {
         r.permissions,
         r.validation_status,
         r.publication_status,
-        approval.status as approval_status
-        , coalesce(r.published_at, r.discovered_at) as release_updated_at
+        approval.status as approval_status,
+        -- Earlier versions can have lost their current approval or been superseded.
+        -- Keep the first publication date independent of the visible version filter.
+        (select min(prior.published_at) from hub.releases prior where prior.app_id = a.id) as first_published_at,
+        coalesce(r.published_at, r.discovered_at) as release_updated_at
       from hub.apps a
       join hub.publishers p on p.id = a.publisher_id and p.status = 'active'
       join hub.releases r on r.app_id = a.id
@@ -261,6 +266,7 @@ function mapCatalogRow(row: CatalogRow): CatalogAppRecord {
       minSdk: row.min_sdk,
       targetSdk: row.target_sdk
     },
+    firstPublishedAt: row.first_published_at ?? null,
     releaseUpdatedAt: row.release_updated_at
   };
 }

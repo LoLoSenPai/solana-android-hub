@@ -73,8 +73,11 @@ export async function listAppRequests(query: string, { category, browse, offset 
     const saved = await savedRequests(available, "");
     if (!saved.length) return { items: [], nextOffset: null };
     const candidates = await requestCandidates().catch(() => []);
-    const icons = new Map(candidates.map((app) => [app.packageName, app.iconUrl]));
-    return { items: saved.map((app) => ({ ...app, iconUrl: icons.get(app.packageName) })), nextOffset: null };
+    const listings = new Map(candidates.map((app) => [app.packageName, app]));
+    return { items: saved.map((app) => {
+      const current = listings.get(app.packageName);
+      return { ...app, iconUrl: current?.iconUrl, xHandle: current?.xHandle };
+    }), nextOffset: null };
   }
   const candidates = await requestCandidates().catch(() => null);
   if (!candidates) {
@@ -102,7 +105,7 @@ export async function listAppRequests(query: string, { category, browse, offset 
     .sort((a, b) => a.rank - b.rank || b.count - a.count || (b.app.reviews ?? 0) - (a.app.reviews ?? 0)
       || a.app.name.localeCompare(b.app.name) || a.app.packageName.localeCompare(b.app.packageName));
   const items = ranked.slice(offset, offset + limit).map(({ app, count }) => ({
-    name: app.name, publisher: app.publisher, packageName: app.packageName, iconUrl: app.iconUrl, category: app.category, count
+    name: app.name, publisher: app.publisher, xHandle: app.xHandle, packageName: app.packageName, iconUrl: app.iconUrl, category: app.category, count
   }));
   return { items, nextOffset: offset + limit < ranked.length ? offset + limit : null };
 }

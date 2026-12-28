@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { developerInvite, publicAppUrl, requestCandidatesPath, storeIcon } from "../src";
+import { developerInvite, projectHandle, publicAppUrl, requestCandidatesPath, storeIcon, xInviteUrl } from "../src";
 
 describe("shared store discovery links", () => {
   it("accepts only well-formed legacy store image paths", () => {
@@ -24,5 +24,22 @@ describe("shared store discovery links", () => {
     const message = developerInvite(origin, { name: "Panda\nMerge", packageName: "com.sensei.pandamerge" });
     expect(message).toContain("Panda Merge");
     expect(message.split("\n").at(-1)).toBe("https://dapport.app/publisher?package=com.sensei.pandamerge");
+  });
+
+  it("only opens a draft for an explicit, valid handle and keeps user data out of it", () => {
+    const app = { name: "Puzzle: A & B", packageName: "org.example.game" };
+    const origin = "https://dapport.app/?visitorId=private";
+    for (const xHandle of [undefined, "", "home", "intent", "not a handle", "team?url=evil", "@@fake", "a".repeat(16)]) {
+      expect(xInviteUrl(origin, { ...app, xHandle })).toBeUndefined();
+    }
+    expect(projectHandle({ name: "team" })).toBeUndefined();
+    const link = new URL(xInviteUrl(origin, { ...app, xHandle: " @Game_team " })!);
+    expect(link.origin + link.pathname).toBe("https://x.com/intent/tweet");
+    expect(link.searchParams.get("text")).toContain("Hey @Game_team, I’d love to use Puzzle: A & B");
+    expect(link.searchParams.get("url")).toBe("https://dapport.app/publisher?package=org.example.game");
+    expect(link.href).not.toContain("private");
+    const unsafe = { ...app, name: "Game @target\nhttps://bad.example", xHandle: "project" };
+    expect(new URL(xInviteUrl(origin, unsafe)!).searchParams.get("text")).not.toMatch(/target|bad.example/);
+    expect(developerInvite(origin, unsafe)).not.toContain("@");
   });
 });

@@ -126,8 +126,13 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
     if (apkFirst) await store(1n);
     else await check();
     expect(await live()).toHaveLength(1);
-    const list = () => new PublisherOperationsRepository(sql).listReleases(f.appId, f.publisherId);
-    expect((await list())[0]).toMatchObject({ is_live: true, is_store_confirmed: true });
+    const operations = new PublisherOperationsRepository(sql);
+    const list = () => operations.listReleases(f.appId, f.publisherId);
+    const [published] = await list();
+    expect(published).toMatchObject({ is_live: true, is_store_confirmed: true });
+    expect(published?.published_at).toBeInstanceOf(Date);
+    expect(published?.validation_completed_at).toBeInstanceOf(Date);
+    expect(published?.store_confirmed_at).toBeInstanceOf(Date);
     expect(await store(2n)).toBe("release_not_found");
     expect(await live()).toHaveLength(1);
     expect((await list())[0]).toMatchObject({ is_live: true, is_store_confirmed: false });
@@ -136,6 +141,10 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
     await sql`insert into hub.sync_jobs (app_id, kind, status, result, completed_at)
       values (${f.appId}, 'scheduled', 'succeeded', '{"officialApproval":{"status":"not_visible","sourceReference":"qa"}}',
       now() - interval '20 minutes')`;
+    const latestJob = await operations.latestSync(f.appId, f.publisherId);
+    expect(latestJob).toMatchObject({ status: "succeeded", store_status: "not_visible" });
+    expect(latestJob?.completed_at).toBeInstanceOf(Date);
+    expect(await operations.latestSync(f.appId, randomUUID())).toBeNull();
     await store(null);
     expect(await live()).toHaveLength(0);
     await store(1n);
@@ -282,6 +291,7 @@ describe.skipIf(!databaseUrl)("binary validation lifecycle (PostgreSQL)", () => 
     const [item] = await new CatalogRepository(sql).listReleaseCandidates("production", undefined, undefined, f.publisherId);
     expect(item?.screenshots).toEqual([shot]);
     expect(item!.releaseUpdatedAt.getTime()).toBeLessThan(Date.now() - 2 * 86400000);
+    expect(item!.firstPublishedAt).toEqual(item!.releaseUpdatedAt);
     const [history] = await sql`select count(*)::int as n from hub.release_validation_runs where release_id=${f.releaseId}`;
     expect(history?.n).toBe(2);
   });

@@ -469,6 +469,73 @@ div.studio .back {
 
 .targetPackage { overflow-wrap: anywhere; }
 
+.syncSummary, .historyBody {
+  display: grid;
+  gap: .3rem;
+  font-size: .875rem;
+  line-height: 1.5;
+  color: #afbdd3;
+}
+
+.syncSummary > span + span { font-size: .8rem; }
+.history {
+  min-width: 0;
+  border: 1px solid var(--studio-line);
+  border-radius: .9rem;
+}
+
+.history summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 1rem;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: 1rem;
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+
+.history summary::-webkit-details-marker { display: none; }
+.history summary:hover { background: var(--studio-control); }
+.history summary::after {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  border: solid var(--studio-accent);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.history[open] summary::after { transform: rotate(225deg); }
+.historyBody { gap: .85rem; padding: 0 1rem 1rem; }
+.historyBody p { margin: 0; color: #cad7e7; }
+.historyBody button { justify-self: start; }
+.events {
+  margin: 0;
+  padding: .5rem 0 0;
+  border-top: 1px solid var(--studio-line);
+  list-style: none;
+}
+.events li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .1rem 1rem;
+  flex-wrap: wrap;
+  padding: .35rem 0 .35rem 1rem;
+  position: relative;
+}
+.events li::before {
+  content: "";
+  position: absolute;
+  top: .85rem;
+  left: 0;
+  width: .4rem;
+  height: .4rem;
+  background: var(--studio-accent);
+  border-radius: 50%;
+}
+.events time { font-size: .8rem; font-variant-numeric: tabular-nums; }
+
 .storeBadge { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; padding-block: .25rem 1rem; border-bottom: 1px solid var(--studio-line); }
 .storeBadge p { margin: 0; color: var(--store-muted); font-size: .875rem; }
 .storeBadge p:empty { display: none; }
@@ -657,6 +724,11 @@ div.studio .back {
 }
 
 @media (max-width: 38rem) {
+  .history summary { grid-template-columns: minmax(0, 1fr) 1rem; }
+  .history summary .appStatus { grid-row: 2; }
+  .history summary::after { grid-area: 1 / 2 / 3; }
+  .events time { flex-basis: 100%; }
+
   .appRow {
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: .75rem .85rem;

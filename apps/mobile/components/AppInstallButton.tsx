@@ -40,7 +40,9 @@ export function AppInstallButton({ installation, compact = false }: { installati
   const percent = Math.max(0, Math.min(100, Math.round(fraction * 100)));
   const loading = visibility === "loading";
   const downloading = stage === "downloading";
+  const pending = stage === "pending";
   const label = downloading ? `Downloading ${percent}%`
+    : pending ? "Check"
     : stage === "cancelling" ? "Cancelling…"
       : stage === "checking" ? "Checking…"
       : stage === "submitted" ? "Installing…"
@@ -60,7 +62,7 @@ export function AppInstallButton({ installation, compact = false }: { installati
       accessibilityState={{ disabled, busy: disabled }}
       disabled={disabled}
       className={compact ? "flex-row items-center justify-center rounded-full bg-ink px-5 py-3 active:opacity-80" : "flex-1 flex-row items-center justify-center rounded-[18px] bg-mint px-5 py-4 active:opacity-80"}
-      onPress={() => void (opensApp ? installation.open() : installation.install())}
+      onPress={() => void (pending ? installation.refresh() : opensApp ? installation.open() : installation.install())}
     >
       {downloading ? (
         <View
@@ -75,10 +77,11 @@ export function AppInstallButton({ installation, compact = false }: { installati
       ) : disabled ? <ActivityIndicator size="small" color="#010213" style={{ marginRight: 8 }} /> : null}
       <Text className={compact ? "text-sm font-bold text-canvas" : "text-center text-base font-bold text-canvas"}>{compact && downloading ? `${percent}%` : label}</Text>
     </Pressable>
-      {downloading ? (
+      {downloading || (pending && !compact) ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Cancel download"
+          disabled={pending && busy}
+          accessibilityLabel={pending ? "Cancel installation" : "Cancel download"}
           className={compact ? "items-center justify-center rounded-full border border-line bg-surface px-3 py-3 active:opacity-80" : "items-center justify-center rounded-[18px] border border-line bg-surface px-4 py-4 active:opacity-80"}
           onPress={() => void installation.cancel()}
         >

@@ -19,10 +19,11 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PublisherAvatar } from "../components/PublisherAvatar";
 import { PublisherLanding } from "./PublisherLanding";
+import { PublicationHistory } from "./PublicationHistory";
 import { StoreBadge } from "./StoreBadge";
 import { PublisherProfileEditor, type ProfileInput, type ProfileResponse } from "./PublisherProfileEditor";
 import { publisherStatsSchema, validPackage, type PublisherStats } from "./publisher-preview";
-import { releaseStatus, releaseSummary, versionLabel, type PublisherDistribution, type PublisherRelease } from "./publisher-releases";
+import { releaseStatus, releaseSummary, versionLabel, type PublisherDistribution, type PublisherRelease, type PublisherReleaseReport } from "./publisher-releases";
 import styles from "./PublisherStudio.module.css";
 
 type CompatibleWallet = WalletWithFeatures<StandardConnectFeature & SolanaSignMessageFeature>;
@@ -55,7 +56,7 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
   const [account, setAccount] = useState<WalletAccount | null>(null);
   const [apps, setApps] = useState<readonly DiscoveredApp[]>([]);
   const [claims, setClaims] = useState<Record<string, ClaimedApp>>({});
-  const [releases, setReleases] = useState<Record<string, readonly PublisherRelease[]>>({});
+  const [reports, setReports] = useState<Record<string, PublisherReleaseReport>>({});
   const [initialSyncId, setInitialSyncId] = useState<string | null>(null);
   const [manualMint, setManualMint] = useState("");
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("apps");
@@ -94,7 +95,7 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
       setActiveWallet(null);
       setApps([]);
       setClaims({});
-      setReleases({});
+      setReports({});
       setInitialSyncId(null);
       setProfile(null);
       setSelectedAppMint(null);
@@ -165,19 +166,17 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
 
   const watchedAppIds = useMemo(() => Object.values(claims)
     .filter((app) => app.consented && (app.id === initialSyncId ||
-      releases[app.id]?.some((release) => release.validation_status === "validating_binary")))
-    .map((app) => app.id).sort().join(","), [claims, initialSyncId, releases]);
+      reports[app.id]?.sync?.status === "running" ||
+      reports[app.id]?.releases.some((release) => release.validation_status === "validating_binary")))
+    .map((app) => app.id).sort().join(","), [claims, initialSyncId, reports]);
 
   useEffect(() => {
     if (!watchedAppIds || busy) return;
     const appIds = watchedAppIds.split(",");
     let active = true;
     const timer = window.setInterval(() => {
-      void Promise.all(appIds.map(async (appId) => {
-        const response = await api<{ releases: readonly PublisherRelease[] }>(`/api/v1/publisher/apps/${appId}/releases`);
-        return [appId, response.releases] as const;
-      })).then((entries) => {
-        if (active) setReleases((current) => ({ ...current, ...Object.fromEntries(entries) }));
+      void Promise.all(appIds.map(loadReleaseReport)).then((entries) => {
+        if (active) setReports((current) => ({ ...current, ...Object.fromEntries(entries) }));
       }).catch(() => undefined);
     }, 6_000);
     return () => {
@@ -233,11 +232,8 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
       genres: app.genres,
       publisherLinks: app.publisherLinks
     }])));
-    const releaseEntries = await Promise.all(existing.apps.map(async (app) => {
-      const response = await api<{ releases: readonly PublisherRelease[] }>(`/api/v1/publisher/apps/${app.id}/releases`);
-      return [app.id, response.releases] as const;
-    }));
-    setReleases(Object.fromEntries(releaseEntries));
+    const releaseEntries = await Promise.all(existing.apps.map((app) => loadReleaseReport(app.id)));
+    setReports(Object.fromEntries(releaseEntries));
     setActiveWallet(wallet);
     setAccount(nextAccount);
     const target = existing.apps.find((app) => app.packageName === targetPackage);
@@ -329,7 +325,11 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
   });
 
   const sync = (candidate: ClaimedApp) => run(async () => {
-    const result = await api<{ status: "completed" | "partial" | "already_running"; releases: readonly { releaseMint: string }[] }>(`/api/v1/publisher/apps/${candidate.id}/sync`, mutation());
+    const result = await api<{ status: "completed" | "partial" | "already_running"; releases: readonly { releaseMint: string }[] }>(`/api/v1/publisher/apps/${candidate.id}/sync`, mutation())
+      .catch(async (error: unknown) => {
+        await refreshReleases(candidate.id).catch(() => undefined);
+        throw error;
+      });
     await refreshReleases(candidate.id);
     notify(result.status === "partial"
       ? `Releases refreshed for ${candidate.name}, but some checks could not finish. Please retry the refresh.`
@@ -354,18 +354,22 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
       consentStatus: "revoked",
       distributionEnabled: false
     } }));
-    setReleases((current) => ({
-      ...current,
-      [candidate.id]: (current[candidate.id] ?? []).map((release) => ({ ...release, is_live: false, publication_status: "withdrawn" }))
-    }));
+    setReports((current) => {
+      const report = current[candidate.id];
+      if (!report) return current;
+      return { ...current, [candidate.id]: {
+        ...report, releases: report.releases.map((release) => ({ ...release, is_live: false, publication_status: "withdrawn" }))
+      } };
+    });
     setRevokingAppMint(null);
     setInitialSyncId((current) => current === candidate.id ? null : current);
     notify(`${candidate.name} has been removed from Dapport. Existing installations are not affected.`);
   });
 
   async function refreshReleases(appId: string): Promise<void> {
-    const response = await api<{ releases: readonly PublisherRelease[] }>(`/api/v1/publisher/apps/${appId}/releases`);
-    setReleases((current) => ({ ...current, [appId]: response.releases }));
+    const generation = authenticationGeneration.current;
+    const [, report] = await loadReleaseReport(appId);
+    if (generation === authenticationGeneration.current) setReports((current) => ({ ...current, [appId]: report }));
   }
 
   const saveStorefront = (candidate: ClaimedApp, category: CatalogCategory, genres: readonly GameGenre[], links: PublisherLinks) => run(async () => {
@@ -403,10 +407,10 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
   const claimList = Object.values(claims);
   const publisherName = profile?.profile.displayName?.trim() || "Publisher";
   const selectedClaim = selectedAppMint ? claims[selectedAppMint] : undefined;
-  const selectedReleases = selectedClaim ? releases[selectedClaim.id] ?? [] : [];
+  const selectedReleases = selectedClaim ? reports[selectedClaim.id]?.releases ?? [] : [];
   const selectedLiveRelease = selectedClaim ? releaseSummary(selectedClaim, selectedReleases).live : undefined;
   const latest = claimList
-    .flatMap((app) => (releases[app.id] ?? []).slice(0, 1).map((release) => ({ app, release })))
+    .flatMap((app) => (reports[app.id]?.releases ?? []).slice(0, 1).map((release) => ({ app, release })))
     .sort((left, right) => Date.parse(right.release.created_at) - Date.parse(left.release.created_at))[0];
 
   return (
@@ -487,8 +491,8 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
                 {claimList.length ? (
                   <ul className={styles.appList}>
                     {claimList.map((app) => {
-                      const appReleases = releases[app.id] ?? [];
-                      const { latest: version, live, status: appStatus } = releaseSummary(app, appReleases);
+                      const report = reports[app.id];
+                      const { latest: version, live, status: appStatus } = releaseSummary(app, report?.releases ?? [], report?.sync);
                       return (
                         <li key={app.id} className={styles.appRow}>
                           <AppIcon key={app.iconUrl} url={app.iconUrl} />
@@ -520,7 +524,7 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
                     <h2 id="publisher-latest-release">Latest release</h2>
                     <div className={styles.latestDetails}>
                       <span className={styles.releaseIcon}><Cube aria-hidden="true" /></span>
-                      <p><strong>{latest.app.name}</strong><span>{versionLabel(latest.release)}</span><span>{releaseStatus(latest.app, latest.release).label}</span></p>
+                      <p><strong>{latest.app.name}</strong><span>{versionLabel(latest.release)}</span><span>{releaseStatus(latest.app, latest.release, reports[latest.app.id]?.sync).label}</span></p>
                     </div>
                   </section>
                 )}
@@ -597,32 +601,14 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
 
                   {selectedClaim.claimStatus === "verified" && selectedClaim.consentStatus !== "revoked" && <AppActivity appId={selectedClaim.id} />}
 
-                  {selectedClaim.consented && <section className="publisher-manager-section" aria-labelledby={`releases-${selectedClaim.id}`}>
-                    <div className="publisher-manager-section-heading">
-                      <div><p className="step-label">Releases</p><h2 id={`releases-${selectedClaim.id}`}>{selectedLiveRelease ? `Live · ${versionLabel(selectedLiveRelease)}` : "No version live yet"}</h2></div>
-                      <button type="button" className="secondary" onClick={() => void sync(selectedClaim)} disabled={busy}>Refresh releases</button>
-                    </div>
-                    <div className="operation-list">
-                      {selectedReleases.map((release) => {
-                        const state = releaseStatus(selectedClaim, release);
-                        return (
-                          <div className="operation-row" key={release.id}>
-                            <div><strong>{versionLabel(release)}</strong><small>{state.label}{state.detail && ` · ${state.detail}`}</small></div>
-                            <div className="control-row compact">
-                              {release.validation_status === "validating_binary" && release.is_store_confirmed ? (
-                                <span className="validation-live" role="status">
-                                  <i aria-hidden="true" />
-                                  <span>Updating automatically</span>
-                                </span>
-                              ) : null}
-                              {state.action && <button type="button" onClick={() => void validateOrPublish(selectedClaim, release)} disabled={busy}>{state.action}</button>}
-                            </div>
-                          </div>
-                        );
-                      })}
-                      {selectedReleases.length === 0 && <p className="muted" role="status">{initialSyncId === selectedClaim.id ? "Looking for releases…" : "No release found yet. Dapport checks periodically, or you can refresh now."}</p>}
-                    </div>
-                  </section>}
+                  {selectedClaim.consented && <PublicationHistory
+                    app={selectedClaim}
+                    report={reports[selectedClaim.id]}
+                    discovering={initialSyncId === selectedClaim.id}
+                    busy={busy}
+                    onRefresh={() => void sync(selectedClaim)}
+                    onPublish={(release) => void validateOrPublish(selectedClaim, release)}
+                  />}
 
                   <section className="publisher-manager-section" aria-labelledby={`storefront-${selectedClaim.id}`}>
                     <div className="publisher-manager-section-heading">
@@ -822,6 +808,11 @@ function mutation(body?: unknown): RequestInit {
     headers: { "x-csrf-token": readCookie("hub_csrf") },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   };
+}
+
+async function loadReleaseReport(appId: string) {
+  const report = await api<PublisherReleaseReport>(`/api/v1/publisher/apps/${appId}/releases`);
+  return [appId, report] as const;
 }
 
 function loadPublisherProfile(): Promise<ProfileResponse> {

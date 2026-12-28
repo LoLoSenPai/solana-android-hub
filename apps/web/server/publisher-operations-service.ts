@@ -7,8 +7,12 @@ export function listPublisherApps(session: SessionRecord) {
   return repository.listApps(session.publisherId, hubConfig.appEnvironment);
 }
 
-export function listPublisherReleases(session: SessionRecord, appId: string) {
-  return repository.listReleases(appId, session.publisherId);
+export async function listPublisherReleases(session: SessionRecord, appId: string) {
+  const [releases, sync] = await Promise.all([
+    repository.listReleases(appId, session.publisherId),
+    repository.latestSync(appId, session.publisherId)
+  ]);
+  return { releases, sync };
 }
 
 export function revokePublisherDistribution(session: SessionRecord, appId: string) {

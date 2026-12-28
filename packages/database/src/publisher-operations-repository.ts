@@ -65,10 +65,42 @@ export class PublisherOperationsRepository {
     }));
   }
 
+  public async latestSync(appId: string, publisherId: string) {
+    // Keep diagnostics, URLs and provider responses out of the publisher payload.
+    const [sync] = await this.sql<{
+      last_success_at: Date | null; completed_at: Date | null;
+      status: "running" | "failed" | "partial" | "succeeded" | null;
+      store_status: "verified" | "release_not_found" | "not_visible" | "unavailable" | null;
+      store_version: string | null;
+    }[]>`
+      select state.last_success_at, job.completed_at,
+        case
+          when job.status = 'running' and job.lease_expires_at > now() then 'running'
+          when job.status = 'succeeded' then 'succeeded'
+          when job.error_code = 'SYNC_INCOMPLETE' then 'partial'
+          when job.status is not null then 'failed'
+        end as status,
+        case when job.result #>> '{officialApproval,status}' in ('verified','release_not_found','not_visible','unavailable')
+          then job.result #>> '{officialApproval,status}' end as store_status,
+        case when job.result #>> '{officialApproval,versionCode}' ~ '^[1-9][0-9]{0,18}$'
+          then job.result #>> '{officialApproval,versionCode}' end as store_version
+      from hub.apps a
+      left join hub.sync_state state on state.app_id = a.id
+      left join lateral (
+        select status, completed_at, error_code, lease_expires_at, result from hub.sync_jobs
+        where app_id = a.id order by created_at desc, id desc limit 1
+      ) job on true
+      where a.id = ${appId} and a.publisher_id = ${publisherId}
+    `;
+    return sync ?? null;
+  }
+
   public async listReleases(appId: string, publisherId: string) {
     return this.sql<{
       id: string; release_mint: string; version_name: string; version_code: string; validation_status: string;
       publication_status: string; quarantine_code: string | null; created_at: Date;
+      published_at: Date | null; metadata_checked_at: Date | null; store_confirmed_at: Date | null;
+      validation_completed_at: Date | null;
       validation_run_status: string | null; validation_failure_codes: string[];
       is_store_confirmed: boolean; is_live: boolean;
     }[]>`
@@ -84,13 +116,21 @@ export class PublisherOperationsRepository {
               and newer.quarantine_code is null and proof.source = 'official_provider'
               and proof.status = 'verified_approved' and proof.superseded_at is null
           ), false) as is_live,
-        r.publication_status, r.quarantine_code, r.discovered_at as created_at,
+        r.publication_status, r.quarantine_code, r.discovered_at as created_at, r.published_at,
+        metadata.completed_at as metadata_checked_at, validation.completed_at as validation_completed_at,
+        (select min(proof.created_at) from hub.release_approvals proof where proof.release_id = r.id
+          and proof.source = 'official_provider' and proof.status = 'verified_approved') as store_confirmed_at,
         validation.status as validation_run_status, coalesce(validation.failure_codes, array[]::text[]) as validation_failure_codes
       from hub.releases r join hub.apps a on a.id = r.app_id
       left join hub.release_approvals approval on approval.release_id = r.id and approval.source = 'official_provider'
         and approval.status = 'verified_approved' and approval.superseded_at is null
       left join lateral (
-        select status, failure_codes from hub.release_validation_runs
+        select completed_at from hub.release_validation_runs
+        where release_id = r.id and stage = 'metadata' and status = 'succeeded'
+        order by created_at desc limit 1
+      ) metadata on true
+      left join lateral (
+        select status, failure_codes, completed_at from hub.release_validation_runs
         where release_id = r.id and stage = 'binary'
         order by created_at desc limit 1
       ) validation on true

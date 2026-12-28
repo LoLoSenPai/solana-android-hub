@@ -120,6 +120,7 @@ function toDto(record: CatalogAppRecord): CatalogAppDto {
       reviewCount: record.solanaMobileRating.reviewsByRating.reduce((total, count) => total + count, 0),
       reviewsByRating: [...record.solanaMobileRating.reviewsByRating]
     } : null,
+    firstPublishedAt: record.firstPublishedAt?.toISOString() ?? null,
     releaseUpdatedAt: record.releaseUpdatedAt.toISOString(),
     latestRelease: {
       id: record.release.id,

@@ -8,6 +8,6 @@ export async function GET(request: Request, context: { params: Promise<{ appKey:
   const session = await getCurrentSession();
   if (!session) return apiError(401, "SESSION_REQUIRED", id, "A publisher session is required.");
   const { appKey } = await context.params;
-  const releases = await listPublisherReleases(session, appKey);
-  return NextResponse.json({ releases, requestId: id }, { headers: { "cache-control": "no-store", "x-request-id": id } });
+  const { releases, sync } = await listPublisherReleases(session, appKey);
+  return NextResponse.json({ releases, sync, requestId: id }, { headers: { "cache-control": "no-store", "x-request-id": id } });
 }

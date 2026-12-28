@@ -9,7 +9,6 @@ import android.os.Build
 class InstallResultReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val operationId = intent.getStringExtra(EXTRA_OPERATION_ID) ?: return
-    val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: "unknown"
     val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
     val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
 
@@ -20,8 +19,14 @@ class InstallResultReceiver : BroadcastReceiver() {
         @Suppress("DEPRECATION")
         intent.getParcelableExtra(Intent.EXTRA_INTENT)
       }
-      confirmation?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      if (confirmation != null) context.startActivity(confirmation)
+      try {
+        checkNotNull(confirmation)
+        context.startActivity(confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+      } catch (_: RuntimeException) {
+        // A missing/blocked confirmation must never crash the receiver or commit again.
+        // If Android still owns the session, keep it visible for explicit cancellation.
+        runCatching { InstallOperationStore.abandon(context, operationId) }
+      }
       return
     }
 
@@ -35,11 +40,10 @@ class InstallResultReceiver : BroadcastReceiver() {
       PackageInstaller.STATUS_FAILURE_STORAGE -> "storage"
       else -> "failure"
     }
-    InstallOperationStore.put(context, operationId, packageName, normalized, message)
+    InstallOperationStore.finish(context, operationId, normalized, message)
   }
 
   companion object {
     const val EXTRA_OPERATION_ID = "hub.operation_id"
-    const val EXTRA_PACKAGE_NAME = "hub.package_name"
   }
 }

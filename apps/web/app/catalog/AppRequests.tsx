@@ -1,6 +1,6 @@
 "use client";
 
-import { developerInvite, type CatalogCategory, type GameGenre } from "@hub/api-client";
+import { developerInvite, xInviteUrl, type CatalogCategory, type GameGenre } from "@hub/api-client";
 import { TrendUp } from "@phosphor-icons/react/dist/csr/TrendUp";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
@@ -88,7 +88,8 @@ export function AvailableRequests({ requests, apps }: {
   );
 }
 
-function InviteDeveloper({ app }: { app: SavedApp }) {
+function InviteDeveloper({ app }: { app: Candidate }) {
+  const draft = xInviteUrl("https://dapport.app", app);
   const [status, setStatus] = useState("");
   const [manual, setManual] = useState("");
   async function invite() {
@@ -99,9 +100,15 @@ function InviteDeveloper({ app }: { app: SavedApp }) {
   }
   return (
     <div className={styles.invitation}>
-      <button type="button" aria-label={`Invite developer of ${app.name}`} onClick={() => void invite()}>
-        <ShareNetwork size={17} aria-hidden="true" /> Invite developer
-      </button>
+      <div className={styles.inviteActions}>
+        {draft && <a href={draft} target="_blank" rel="noopener noreferrer"
+          title="Open a draft on X with the suggested account from Seeker Tracker">
+          Mention @{app.xHandle} on X <ArrowUpRight size={15} aria-hidden="true" />
+        </a>}
+        <button type="button" aria-label={`Invite developer of ${app.name}`} onClick={() => void invite()}>
+          <ShareNetwork size={17} aria-hidden="true" /> {draft ? "Share invite" : "Invite developer"}
+        </button>
+      </div>
       <div role="status">{status}</div>
       {manual && <label>Copy this invitation
         <textarea readOnly value={manual} rows={5} onFocus={event => event.currentTarget.select()} />

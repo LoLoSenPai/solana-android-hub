@@ -1,6 +1,6 @@
-import { developerInvite, requestCandidatesPath, type CatalogAppDto } from "@hub/api-client";
+import { developerInvite, requestCandidatesPath, xInviteUrl, type CatalogAppDto } from "@hub/api-client";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, Share, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Linking, Pressable, Share, Text, View } from "react-native";
 import { hubOrigin, publicWebsiteOrigin } from "@/features/catalog/api";
 import { localStatusForApp, type BrowseCategory } from "@/features/catalog/discovery";
 import { nextRequestOffset, parseRequests, requestSuggestions, type RequestItem } from "@/features/catalog/requests";
@@ -117,6 +117,7 @@ function Suggestions({ category, term, packages, requests }: {
     <Text className="mb-2 mt-1 text-sm leading-5 text-muted">These apps aren’t on Dapport yet. Request one to follow it here.</Text>
     {suggestions.slice(0, limit).map((item) => {
       const active = following?.includes(item.packageName) ?? false;
+      const draft = active ? xInviteUrl(publicWebsiteOrigin, item) : undefined;
       const disabled = !!busy || !following;
       const saving = busy === item.packageName;
       return <View key={item.packageName} className="border-b border-line py-3">
@@ -137,14 +138,18 @@ function Suggestions({ category, term, packages, requests }: {
           </Pressable>
         </View>
         {active && <View className="mt-1 flex-row flex-wrap items-center justify-between">
-          <Text accessibilityLiveRegion="polite" className="text-sm font-semibold text-muted">Requested</Text>
+          {draft ? <Pressable accessibilityRole="link" accessibilityHint="Open a draft with the suggested account from Seeker Tracker"
+            className="min-h-12 justify-center rounded-full pr-2 active:bg-raised"
+            onPress={() => void Linking.openURL(draft).catch(() => Alert.alert("Couldn’t open X", "Your request is saved. You can still share an invitation."))}>
+            <Text className="text-sm font-bold text-mint">Mention @{item.xHandle} on X</Text>
+          </Pressable> : <Text accessibilityLiveRegion="polite" className="text-sm font-semibold text-muted">Requested</Text>}
           <Pressable accessibilityRole="button" accessibilityLabel={`Invite developer of ${item.name}`}
             accessibilityHint="Opens the share sheet with a message for the developer"
             className="min-h-12 flex-row items-center gap-2 rounded-full px-3 active:bg-raised"
             onPress={() => void Share.share({ title: "Invite developer", message: developerInvite(publicWebsiteOrigin, item) })
               .catch(() => Alert.alert("Sharing unavailable", "Your request is saved. Try sharing again later."))}>
             <HubSymbol name="share" size={17} color="#77A7FF" />
-            <Text className="text-sm font-bold text-mint">Invite developer</Text>
+            <Text className="text-sm font-bold text-mint">{draft ? "Share invite" : "Invite developer"}</Text>
           </Pressable>
         </View>}
       </View>;
