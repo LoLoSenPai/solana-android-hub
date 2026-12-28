@@ -139,7 +139,9 @@ try {
 
     Push-Location "android"
     try {
-      .\gradlew.bat :hub-app-installer:testDebugUnitTest assembleRelease --no-daemon
+      # Gradle does not track Metro inputs outside apps/mobile (e.g. packages/api-client).
+      # Refresh just the JS bundle even when reusing the native build outputs.
+      .\gradlew.bat :hub-app-installer:testDebugUnitTest :app:createBundleReleaseJsAndAssets --rerun assembleRelease --no-daemon
       if ($LASTEXITCODE -ne 0) { throw "Gradle production release tests or build failed" }
     } finally {
       Pop-Location
