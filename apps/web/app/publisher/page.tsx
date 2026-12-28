@@ -19,7 +19,7 @@ export default async function PublisherPage({ searchParams }: { searchParams: Pr
   return (
     <main className={styles.page}>
       {onboardingEnabled
-        ? <PublisherClient termsVersion={hubConfig.consentTermsVersion} previewPackage={previewPackage} />
+        ? <PublisherClient termsVersion={hubConfig.consentTermsVersion} previewPackage={previewPackage} hubOrigin={hubConfig.hubOrigin} />
         : <PublisherLanding previewPackage={previewPackage} />}
     </main>
   );

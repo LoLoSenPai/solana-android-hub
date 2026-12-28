@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PublisherAvatar } from "../components/PublisherAvatar";
 import { PublisherLanding } from "./PublisherLanding";
+import { StoreBadge } from "./StoreBadge";
 import { PublisherProfileEditor, type ProfileInput, type ProfileResponse } from "./PublisherProfileEditor";
 import { publisherStatsSchema, validPackage, type PublisherStats } from "./publisher-preview";
 import { releaseStatus, releaseSummary, versionLabel, type PublisherDistribution, type PublisherRelease } from "./publisher-releases";
@@ -45,7 +46,7 @@ interface ClaimedApp extends DiscoveredApp, PublisherDistribution {
   publisherLinks?: PublisherLinks;
 }
 
-export function PublisherClient({ termsVersion, previewPackage }: { termsVersion: string; previewPackage: string }) {
+export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { termsVersion: string; previewPackage: string; hubOrigin: string }) {
   const targetPackage = validPackage(previewPackage) ? previewPackage : null;
   const registry = useMemo(getWallets, []);
   const [wallets, setWallets] = useState<readonly CompatibleWallet[]>([]);
@@ -571,7 +572,7 @@ export function PublisherClient({ termsVersion, previewPackage }: { termsVersion
                       <p>{selectedClaim.packageName}</p>
                     </div>
                     <div className="publisher-manager-actions">
-                      {selectedLiveRelease && selectedClaim.slug ? <Link href={`/apps/${selectedClaim.slug}`}>View store page <ArrowSquareOut aria-hidden="true" /></Link> : null}
+                      {selectedLiveRelease && selectedClaim.slug ? <Link href={`/apps/${encodeURIComponent(selectedClaim.slug)}`}>View store page <ArrowSquareOut aria-hidden="true" /></Link> : null}
                       {selectedClaim.consentStatus !== "revoked" && selectedClaim.consented ? <button type="button" className="danger-quiet" onClick={() => setRevokingAppMint(selectedClaim.appMint)}><TrashSimple aria-hidden="true" /> Remove</button> : null}
                     </div>
                   </header>
@@ -627,6 +628,7 @@ export function PublisherClient({ termsVersion, previewPackage }: { termsVersion
                     <div className="publisher-manager-section-heading">
                       <div><p className="step-label">Store page</p><h2 id={`storefront-${selectedClaim.id}`}>Help people find and follow this app.</h2></div>
                     </div>
+                    {selectedLiveRelease && selectedClaim.slug && <StoreBadge origin={hubOrigin} slug={selectedClaim.slug} />}
                     <StorefrontEditor
                       key={selectedClaim.id}
                       app={selectedClaim}

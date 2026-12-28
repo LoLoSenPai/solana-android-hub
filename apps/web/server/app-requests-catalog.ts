@@ -1,6 +1,7 @@
 import { unstable_cache } from "next/cache";
+import { normalizeCatalogCategory, type CatalogCategory } from "@hub/domain";
 import { z } from "zod";
-import { storeIcon } from "../app/catalog/store-icon";
+import { storeIcon } from "@hub/api-client";
 import { OfficialSolanaMobileApprovalProvider } from "./solana-mobile-approval-provider";
 
 const tracker = "https://seekertracker.com/api/dappstore";
@@ -11,14 +12,16 @@ const listing = z.object({
   androidPackage: packageNameSchema,
   status: z.literal("active"),
   removedAt: z.null(),
+  rating: z.object({ reviewsByRating: z.array(z.int().nonnegative()).max(5) }).nullish().catch(null),
   lastRelease: z.object({
     displayName: label,
     icon: z.object({ uri: z.string() }).nullish().catch(null),
     androidDetails: z.object({ version: label, versionCode: z.int().positive() }).nullish().catch(null),
     publisherDetails: z.object({ name: label.catch("") }).nullish()
   })
-}).transform(({ androidPackage, lastRelease }) => ({
+}).transform(({ androidPackage, lastRelease, rating }) => ({
   packageName: androidPackage,
+  reviews: rating?.reviewsByRating.reduce((sum, n) => sum + n, 0) ?? 0,
   name: lastRelease.displayName,
   publisher: lastRelease.publisherDetails?.name || null,
   iconUrl: storeIcon(lastRelease.icon?.uri),
@@ -29,6 +32,8 @@ export type RequestCandidate = {
   packageName: string;
   name: string;
   publisher: string | null;
+  category?: CatalogCategory;
+  reviews?: number;
   iconUrl?: string | undefined;
   versionName?: string | undefined;
   versionCode?: string | undefined;
@@ -37,6 +42,7 @@ export type RequestCandidate = {
 const feed = z.object({
   data: z.object({ explore: z.object({ units: z.object({
     edges: z.array(z.object({ node: z.object({
+      category: z.object({ name: label }).nullish().catch(null),
       dApps: z.object({ edges: z.array(z.object({ node: z.unknown() })) }).nullish()
     }) }))
   }) }) })
@@ -61,22 +67,38 @@ export async function readLimitedJson(message: Request | Response, limit: number
   }
 }
 
-async function fetchTracker(params: URLSearchParams, maxBytes: number) {
+async function fetchTracker(params: URLSearchParams, maxBytes: number, timeoutMs = 10_000) {
   const response = await fetch(`${tracker}?${params}`, {
-    headers: { accept: "application/json" }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10_000)
+    headers: { accept: "application/json" }, redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeoutMs)
   });
   if (!response.ok) throw new Error("Tracker unavailable");
   return readLimitedJson(response, maxBytes);
 }
 
-async function loadCandidates() {
-  // The documented q parameter can return unrelated categories. Never forward a visitor's search text.
-  const result = feed.parse(await fetchTracker(new URLSearchParams({ status: "active" }), 8 * 1024 * 1024));
+// Discovery only. A tracker section never grants approval or distribution rights.
+const sections = new Map<string, CatalogCategory>([
+  ["AI Assistants", "ai-agents"], ["Creator & Media", "content-streaming"],
+  ["Earn & DeFi", "defi"], ["Payments & Transfers", "defi"], ["Trading & Markets", "defi"],
+  ["Portfolio & Tracking", "defi"], ["Privacy & Security", "privacy-security"],
+  ["Productivity & Utility", "productivity"], ["Social & Messaging", "social-identity"],
+  ["News & Learning", "content-streaming"], ["Health & Wellbeing", "lifestyle"],
+  ["Travel & Local", "lifestyle"], ["Shopping & Commerce", "lifestyle"], ["Spiritual", "lifestyle"]
+]);
+
+export function parseCandidateFeed(input: unknown) {
+  const result = feed.parse(input);
   const apps = new Map<string, RequestCandidate>();
   for (const { node } of result.data.explore.units.edges) {
+    const section = node.category?.name ?? "";
+    const category = sections.get(section) ?? normalizeCatalogCategory(section);
     for (const edge of node.dApps?.edges ?? []) {
       const app = listing.safeParse(edge.node);
-      if (app.success) apps.set(app.data.packageName, app.data);
+      if (!app.success) continue;
+      const previous = apps.get(app.data.packageName);
+      // Editorial lists (e.g. Top Picks) often duplicate a real category.
+      if (!previous || (previous.category === "other" && category !== "other")) {
+        apps.set(app.data.packageName, { ...app.data, category });
+      }
     }
   }
   if (!apps.size) throw new Error("Empty tracker catalogue");
@@ -84,11 +106,13 @@ async function loadCandidates() {
 }
 
 async function fetchSnapshot() {
-  return { apps: await loadCandidates(), fetchedAt: Date.now() };
+  // Never send a visitor's search terms or category to an external provider.
+  const feed = await fetchTracker(new URLSearchParams({ status: "active" }), 8 * 1024 * 1024, 20_000);
+  return { apps: parseCandidateFeed(feed), fetchedAt: Date.now() };
 }
 const cachedCandidates = unstable_cache(
   fetchSnapshot,
-  ["public-request-candidates-v1"],
+  ["public-request-candidates-v3"],
   { revalidate: 600 }
 );
 const maxAge = 24 * 60 * 60_000;

@@ -20,8 +20,19 @@ describe("app requests route", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.allow.mockResolvedValue(true);
-    mocks.list.mockResolvedValue([]);
+    mocks.list.mockResolvedValue({ items: [], nextOffset: null });
     mocks.set.mockResolvedValue({ requested: true, count: 1 });
+  });
+
+  it("validates the public discovery filters before querying and keeps the legacy top list", async () => {
+    for (const suffix of ["category=bad", "offset=-1", "offset=0.5", "offset=50", "browse=yes", "browse=1&offset=9999999"]) {
+      expect((await GET(new Request(endpoint + "?" + suffix))).status).toBe(400);
+    }
+    expect(mocks.allow).not.toHaveBeenCalled();
+    expect(await (await GET(new Request(endpoint))).json()).toEqual({ items: [], nextOffset: null });
+    expect(mocks.list).toHaveBeenLastCalledWith("", { category: undefined, browse: false, offset: 0 });
+    await GET(new Request(endpoint + "?category=wallets&browse=1&offset=20"));
+    expect(mocks.list).toHaveBeenLastCalledWith("", { category: "wallets", browse: true, offset: 20 });
   });
 
   it("accepts native and same-origin JSON only, rejecting unrelated sites and simple form submissions", async () => {

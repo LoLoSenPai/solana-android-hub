@@ -1,16 +1,19 @@
 "use client";
 
-import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { developerInvite, type CatalogCategory, type GameGenre } from "@hub/api-client";
+import { TrendUp } from "@phosphor-icons/react/dist/csr/TrendUp";
 import { ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus";
 import { Check } from "@phosphor-icons/react/dist/csr/Check";
+import { ShareNetwork } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StoreIcon } from "../components/StoreIcon";
+import { categoryLabel } from "../components/catalog-config";
 import { appHref } from "./catalog-links";
 import type { CatalogListing } from "./catalog-listings";
 import {
-  fetchCandidates, readRequests, RequestError, requestKey, setRequested, storeRequests, submitRequest,
+  fetchCandidates, readRequests, RequestError, requestKey, setRequested, shareInvitation, storeRequests, submitRequest,
   type Candidate, type SavedApp, type SavedRequests
 } from "./requests";
 import styles from "./AppRequests.module.css";
@@ -85,8 +88,71 @@ export function AvailableRequests({ requests, apps }: {
   );
 }
 
-function Candidates({ query, requests, apps }: RequestsProps & { query: string }) {
-  const [items, setItems] = useState<Candidate[] | null>(null);
+function InviteDeveloper({ app }: { app: SavedApp }) {
+  const [status, setStatus] = useState("");
+  const [manual, setManual] = useState("");
+  async function invite() {
+    const text = developerInvite(location.origin, app);
+    const result = await shareInvitation(text);
+    setStatus(result === "copied" ? "Invitation copied. Send it to the developer." : "");
+    setManual(result === "manual" ? text : "");
+  }
+  return (
+    <div className={styles.invitation}>
+      <button type="button" aria-label={`Invite developer of ${app.name}`} onClick={() => void invite()}>
+        <ShareNetwork size={17} aria-hidden="true" /> Invite developer
+      </button>
+      <div role="status">{status}</div>
+      {manual && <label>Copy this invitation
+        <textarea readOnly value={manual} rows={5} onFocus={event => event.currentTarget.select()} />
+      </label>}
+    </div>
+  );
+}
+
+export function CandidateCard({ app, requests }: { app: Candidate; requests: RequestsProps["requests"] }) {
+  const requested = requests.saved?.items.some(item => item.packageName === app.packageName) ?? false;
+  const count = requests.counts.get(app.packageName) ?? app.count;
+  return (
+    <li className={styles.card}>
+      <div className={styles.identity} title={app.packageName}>
+        <StoreIcon url={app.iconUrl} name={app.name} />
+        <div>
+          <strong>{app.name}</strong>
+          <span>{app.publisher || app.packageName}</span>
+        </div>
+      </div>
+      <div>
+        <div className={styles.actions}>
+          <button type="button" className={styles.request} aria-pressed={requested} disabled={!!requests.pending}
+            aria-label={`${requested ? "Remove request for" : "Request"} ${app.name}`}
+            onClick={() => void requests.toggle(app, !requested)}>
+            {requested ? <Check weight="bold" aria-hidden="true" /> : <Plus weight="bold" aria-hidden="true" />}
+            {requests.pending === app.packageName ? "Saving…" : requested ? "Requested" : "Request"}
+            {count > 0 && <span>{count.toLocaleString("en-US")}</span>}
+          </button>
+          <Link href={`/publisher?package=${encodeURIComponent(app.packageName)}`} aria-label={`I publish ${app.name}`}>
+            I publish this app <ArrowUpRight aria-hidden="true" />
+          </Link>
+        </div>
+        {requested && <InviteDeveloper app={app} />}
+      </div>
+    </li>
+  );
+}
+
+type SuggestionsProps = RequestsProps & {
+  query: string;
+  category: CatalogCategory | "all";
+  hasResults: boolean;
+};
+
+function Candidates({ query, category, hasResults, requests, apps, popular }: SuggestionsProps & { popular: boolean }) {
+  const [page, setPage] = useState<{ items: Candidate[]; nextOffset: number | null }>();
+  const [offset, setOffset] = useState(0);
+  const [limit, setLimit] = useState(hasResults ? 3 : 6);
+  const cards = useRef<HTMLUListElement>(null);
+  const focusIndex = useRef<number | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const invalidQuery = query.length === 1 || query.length > 255 || /\p{Cc}/u.test(query);
@@ -94,80 +160,88 @@ function Candidates({ query, requests, apps }: RequestsProps & { query: string }
     if (invalidQuery) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      void fetchCandidates(query, controller.signal).then(result => {
-        if (!controller.signal.aborted) setItems(result);
+      void fetchCandidates({ query, category, offset, browse: !popular }, controller.signal).then(result => {
+        if (controller.signal.aborted) return;
+        setPage(previous => {
+          const byPackage = new Map(previous?.items.map(item => [item.packageName, item]));
+          for (const item of result.items) byPackage.set(item.packageName, item);
+          return { items: [...byPackage.values()], nextOffset: result.nextOffset };
+        });
       }).catch((failure: unknown) => {
         if (!controller.signal.aborted) setError(failure instanceof RequestError
           ? failure.message : "Couldn’t load app requests.");
       });
-    }, query ? 400 : 0);
+    }, query && !offset ? 350 : 0);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query, invalidQuery, attempt]);
+  }, [query, category, popular, offset, invalidQuery, attempt]);
 
-  if (invalidQuery) return <p>Search by name or package using 2 to 255 characters.</p>;
-  if (error) return <p role="status">{error} <button type="button" onClick={() => {
+  useEffect(() => {
+    if (focusIndex.current === null) return;
+    const next = cards.current?.children[focusIndex.current]?.querySelector("button");
+    if (next) {
+      next.focus();
+      focusIndex.current = null;
+    }
+  }, [limit, page]);
+
+  if (invalidQuery) return <p>Use 2 to 255 characters to search for apps to request.</p>;
+  const retry = <p role="status">{error} <button type="button" onClick={() => {
     setError("");
     setAttempt(value => value + 1);
   }}>Try again</button></p>;
-  if (!items) return <p role="status">Looking up apps…</p>;
-  const candidates = items.filter(item => !apps.some(app => app.packageName === item.packageName));
-  if (!candidates.length) return <p role="status">{query ? "No matches found. Try another app name or Android package." : "No requests yet. Search for a missing app to request it."}</p>;
+  if (!page) return error ? retry : <p role="status">Looking for apps to request…</p>;
+  const candidates = page.items.filter(item => !apps.some(app => app.packageName === item.packageName));
+  const loadingMore = offset === page.nextOffset;
+  if (!candidates.length && !page.nextOffset) {
+    if (popular) return <p role="status">No requests yet. Search for a missing app to request it.</p>;
+    if (hasResults) return null;
+    return <p role="status">{query ? "No apps to request here. Try another name or Android package." : "No suggestions yet. Search by app name or Android package."}</p>;
+  }
 
   return (
     <>
       <div className={styles.sectionTitle}>
-        <h3>{query ? "Not on Dapport yet" : "Most requested apps"}</h3>
-        <p>Request an app to show the publisher you’re interested. We’ll show you here when it’s available.</p>
+        <h3>{popular ? "Most requested apps" : category === "all" ? "Apps to request" : `Apps to request · ${categoryLabel(category)}`}</h3>
+        <p>These apps aren’t on Dapport yet. Request one to track its availability in this browser.</p>
       </div>
-      <ul className={styles.cards}>
-        {candidates.map(app => {
-          const requested = requests.saved?.items.some(item => item.packageName === app.packageName) ?? false;
-          const count = requests.counts.get(app.packageName) ?? app.count;
-          return (
-            <li key={app.packageName} className={styles.card}>
-              <div className={styles.identity} title={app.packageName}>
-                <StoreIcon url={app.iconUrl} name={app.name} />
-                <div>
-                  <strong>{app.name}</strong>
-                  <span>{app.publisher || app.packageName}</span>
-                </div>
-              </div>
-              <div className={styles.actions}>
-                <button type="button" className={styles.request} aria-pressed={requested} disabled={!!requests.pending}
-                  aria-label={`${requested ? "Remove request for" : "Request"} ${app.name}`}
-                  onClick={() => void requests.toggle(app, !requested)}>
-                  {requested ? <Check weight="bold" aria-hidden="true" /> : <Plus weight="bold" aria-hidden="true" />}
-                  {requests.pending === app.packageName ? "Saving…" : requested ? "Requested" : "Request"}
-                  {count > 0 && <span>{count.toLocaleString("en-US")}</span>}
-                </button>
-                <Link href={`/publisher?package=${encodeURIComponent(app.packageName)}`} aria-label={`I publish ${app.name}`}>
-                  I publish this app <ArrowUpRight aria-hidden="true" />
-                </Link>
-              </div>
-            </li>
-          );
-        })}
+      <ul className={styles.cards} ref={cards} id="request-suggestions">
+        {candidates.slice(0, limit).map(app => <CandidateCard key={app.packageName} app={app} requests={requests} />)}
       </ul>
+      {error ? retry : (candidates.length > limit || page.nextOffset !== null) && (
+        <div className={styles.pagination}>
+          <button type="button" aria-controls="request-suggestions" disabled={loadingMore} onClick={event => {
+            if (event.detail === 0) focusIndex.current = Math.min(candidates.length, limit);
+            if (limit + 6 > candidates.length && page.nextOffset !== null) setOffset(page.nextOffset);
+            setLimit(limit + 6);
+          }}>{loadingMore ? "Loading…" : "Show more suggestions"}</button>
+        </div>
+      )}
     </>
   );
 }
 
-export function AppRequests({ query, requests, apps }: RequestsProps & { query: string }) {
-  const [open, setOpen] = useState(false);
+export function AppRequests({ query, category, genre, hasResults, onClearGenre, requests, apps }: SuggestionsProps & {
+  genre: GameGenre | "all";
+  onClearGenre: () => void;
+}) {
+  const [popular, setPopular] = useState(false);
   const { saved, pending, notice } = requests;
-  const visible = Boolean(query) || open;
+  const home = !query && category === "all";
   return (
-    <section className={styles.requests} data-search={!!query} aria-label="App requests">
-      {!query && (
-        <button type="button" className={styles.toggle} aria-expanded={open} aria-controls="requests-list" onClick={() => setOpen(!open)}>
-          Most requested <CaretDown size={16} aria-hidden="true" />
+    <section className={styles.requests} aria-label="App requests">
+      {home && (
+        <button type="button" className={styles.toggle} aria-pressed={popular} aria-controls="requests-list" onClick={() => setPopular(!popular)}>
+          <TrendUp size={17} aria-hidden="true" /> Most requested
         </button>
       )}
-      <div id="requests-list" hidden={!visible}>
-        {visible && <Candidates key={query} query={query} requests={requests} apps={apps} />}
+      <div id="requests-list">
+        {genre === "all"
+          ? <Candidates key={`${category}:${home && popular}:${query}`} query={query} category={category}
+              hasResults={hasResults} popular={home && popular} requests={requests} apps={apps} />
+          : <p>Suggestions aren’t sorted by game genre. <button type="button" onClick={onClearGenre}>Search all games</button></p>}
       </div>
       {saved && saved.items.length > 0 && (
         <details className={styles.saved}>

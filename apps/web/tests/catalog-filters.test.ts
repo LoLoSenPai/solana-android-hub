@@ -2,17 +2,49 @@ import type { CatalogAppDto } from "@hub/api-client";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CatalogCard } from "../app/catalog/CatalogCard";
+import { CatalogClient } from "../app/catalog/CatalogClient";
 import { CATALOG_CATEGORIES } from "@hub/api-client";
-import { describe, expect, it } from "vitest";
-import { discoveryThemes, filterCatalogApps } from "../app/catalog/catalog-filters";
+import { describe, expect, it, vi } from "vitest";
+import { catalogResults, discoveryThemes, filterCatalogApps } from "../app/catalog/catalog-filters";
+import { catalogUrl } from "../app/catalog/catalog-links";
 import { toCatalogListing } from "../app/catalog/catalog-listings";
 import { CATEGORIES } from "../app/components/catalog-config";
 
 const puzzle = app("puzzle", "games", ["puzzle"], "2026-08-09T00:00:00.000Z");
 const strategy = app("strategy", "games", ["strategy"], "2026-08-08T00:00:00.000Z");
 const wallet = app("wallet", "wallets", [], "2026-08-07T00:00:00.000Z");
+const params = new URLSearchParams();
+vi.mock("next/navigation", () => ({ useSearchParams: () => params }));
 
 describe("web catalogue filters", () => {
+  it("links to an out-of-scope app without rendering it as a wallet and still offers requests after widening", () => {
+    const apps = [toCatalogListing(app("PrivacySafe", "privacy-security", [], ""))];
+    const render = () => renderToStaticMarkup(createElement(CatalogClient, { apps, intro: null }));
+    params.set("category", "wallets");
+    params.set("query", "PrivacySafe");
+    const limited = render();
+    expect(limited).toContain("Available outside your filters");
+    expect(limited).toContain('href="/apps/PrivacySafe"');
+    expect(limited).toContain("Search all categories");
+    expect(limited).not.toContain('id="app-grid"');
+    params.delete("category");
+    const widened = render();
+    expect(widened).toContain('id="app-grid"');
+    expect(widened).toContain("Looking for apps to request");
+    expect(widened).not.toContain("Available outside your filters");
+    params.delete("query");
+  });
+
+  it("distinguishes an available app outside the filter and widens without losing the query or layout", () => {
+    const privacy = app("PrivacySafe", "privacy-security", [], "");
+    const options = { category: "wallets", genre: "all", query: "privacysafe", sort: "recent" } as const;
+    expect(catalogResults([privacy, wallet], options)).toEqual({ filtered: [], outside: [privacy] });
+    expect(catalogResults([privacy, wallet], { ...options, query: "panda" })).toEqual({ filtered: [], outside: [] });
+    const widened = catalogUrl("https://dapport.test/?query=privacysafe&category=wallets&view=list#apps", { category: "", genre: "" });
+    expect(widened.search).toBe("?query=privacysafe&view=list");
+    expect(catalogResults([privacy, wallet], { ...options, category: "all" })).toEqual({ filtered: [privacy], outside: [] });
+  });
+
   it("finds an installable app by its package before offering requests", () => {
     const app = toCatalogListing(puzzle);
     expect(filterCatalogApps([app], { query: "com.example.Puzzle", genre: "all", category: "all", sort: "recent" })).toEqual([app]);

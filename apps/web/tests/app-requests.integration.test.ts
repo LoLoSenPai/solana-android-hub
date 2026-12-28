@@ -38,12 +38,21 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)("app requests (PostgreSQL)", () 
     androidPackage: packageName, status: "active", removedAt: null,
     lastRelease: { displayName: "Hillside - Launcher", publisherDetails: { name: "KLKR Studio" }, icon: { uri: iconUrl } }
   };
-  const item = { packageName, name: "Hillside - Launcher", publisher: "KLKR Studio", iconUrl, count: 0 };
+  const savedItem = { packageName, name: "Hillside - Launcher", publisher: "KLKR Studio", iconUrl, count: 0 };
+  const item = { ...savedItem, category: "productivity" };
   const available = [{ latestRelease: { packageName, previewOnly: false } }];
   const fetchTracker = vi.fn((url: string) => {
     if (url.endsWith("?package=" + packageName)) return Promise.resolve(Response.json({ app }));
     const edges = [app, app, { ...app, androidPackage: "test.removed", status: "removed" }].map((node) => ({ node }));
-    return Promise.resolve(Response.json({ data: { explore: { units: { edges: [{ node: { dApps: { edges } } }] } } } }));
+    const wallets = Array.from({ length: 23 }, (_, i) => ({ node: {
+      ...app, androidPackage: `com.test.wallet${i}`,
+      lastRelease: { displayName: `Wallet ${i}`, publisherDetails: { name: "Wallet Lab" } }
+    } }));
+    return Promise.resolve(Response.json({ data: { explore: { units: { edges: [
+      { node: { category: { name: "Productivity & Utility" }, dApps: { edges } } },
+      { node: { category: { name: "Top Picks" }, dApps: { edges } } },
+      { node: { category: { name: "Wallets" }, dApps: { edges: wallets } } }
+    ] } } } }));
   });
 
   beforeAll(() => {
@@ -59,6 +68,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)("app requests (PostgreSQL)", () 
 
   it("searches cached active listings by name or package, deduplicates and omits installable apps", async () => {
     expect(await get("HILLSIDE")).toEqual([item]);
+    expect(await get("KLKR Studio")).toEqual([item]);
     expect(await get(packageName)).toEqual([item]);
     expect(fetchTracker).toHaveBeenCalledTimes(1);
     expect(fetchTracker.mock.calls[0]?.[0]).toBe("https://seekertracker.com/api/dappstore?status=active");
@@ -67,12 +77,37 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)("app requests (PostgreSQL)", () 
     expect(await get("Hillside")).toEqual([]);
   });
 
+  it("filters before ranking and paginating and never leaks installable or unrelated apps", async () => {
+    const page = async (params: string) => {
+      const response = await GET(new Request(endpoint + "?" + params, { headers }));
+      expect(response.status).toBe(200);
+      return await response.json() as { items: typeof item[]; nextOffset: number | null };
+    };
+    mocks.catalogue.mockResolvedValue([{ latestRelease: { packageName: "com.test.wallet1", previewOnly: false } }]);
+    try {
+      const first = await page("category=wallets&browse=1");
+      expect(first.items).toHaveLength(20);
+      expect(first.nextOffset).toBe(20);
+      const last = await page("category=wallets&offset=20");
+      expect(last.nextOffset).toBeNull();
+      const all = [...first.items, ...last.items];
+      expect(new Set(all.map(app => app.packageName)).size).toBe(22);
+      expect(all.every(app => app.category === "wallets" && app.packageName !== "com.test.wallet1")).toBe(true);
+      expect((await page("category=wallets&q=Hillside")).items).toEqual([]);
+      expect((await page("q=Wallet%202")).items[0]?.packageName).toBe("com.test.wallet2");
+      expect((await page("category=productivity&browse=1")).items).toEqual([item]);
+      expect((await page("browse=1")).items).toHaveLength(20);
+    } finally {
+      mocks.catalogue.mockResolvedValue([]);
+    }
+  });
+
   it("serializes concurrent retries, stores a package-scoped digest and counts independent visitors", async () => {
     const first = await Promise.all([post(true), post(true, visitorId.toUpperCase())]);
     for (const response of first) expect(await response.json()).toEqual({ requested: true, count: 1 });
     const second = randomUUID();
     expect(await (await post(true, second)).json()).toEqual({ requested: true, count: 2 });
-    expect(await get()).toContainEqual({ ...item, count: 2 });
+    expect(await get()).toContainEqual({ ...savedItem, count: 2 });
     expect(await get(packageName)).toEqual([{ ...item, count: 2 }]);
     expect((await getAppRequestCounts([packageName])).get(packageName)).toBe(2);
     const rows = await database`select * from hub.app_requests where package_name = ${packageName}`;
@@ -80,7 +115,7 @@ describe.skipIf(!process.env.DATABASE_TEST_URL)("app requests (PostgreSQL)", () 
     expect(rows[0]?.visitor_hash).toHaveLength(32);
     for (const value of [ip, visitorId, second]) expect(JSON.stringify(rows)).not.toContain(value);
     mocks.catalogue.mockResolvedValue(available);
-    expect(await get()).not.toContainEqual({ ...item, count: 2 });
+    expect(await get()).not.toContainEqual({ ...savedItem, count: 2 });
     expect((await post(true)).status).toBe(409);
     const checks = mocks.lookup.mock.calls.length;
     for (const visitor of [visitorId, visitorId, second]) {

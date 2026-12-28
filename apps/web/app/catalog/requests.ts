@@ -1,3 +1,4 @@
+import { catalogCategorySchema, requestCandidatesPath } from "@hub/api-client";
 import { z } from "zod";
 import { storeIcon } from "./store-icon";
 
@@ -14,9 +15,13 @@ const savedRequests = z.object({
 const candidate = savedApp.extend({
   iconUrl: z.unknown().transform(storeIcon).optional(),
   publisher: z.string().nullable(),
+  category: catalogCategorySchema.nullish(),
   count: z.number().int().nonnegative()
 });
-const results = z.object({ items: z.array(candidate) });
+const results = z.object({
+  items: z.array(candidate),
+  nextOffset: z.number().int().positive().nullable().default(null)
+});
 const receipt = z.object({ count: z.number().int().nonnegative(), requested: z.boolean() });
 
 export type SavedRequests = z.infer<typeof savedRequests>;
@@ -53,11 +58,31 @@ function requestError(status: number) {
   return "Couldn’t reach app requests. Please try again.";
 }
 
-export async function fetchCandidates(query: string, signal: AbortSignal) {
-  const path = query ? "/api/v1/requests?q=" + encodeURIComponent(query) : "/api/v1/requests";
-  const response = await fetch(path, { signal, cache: "no-store" });
+export async function fetchCandidates(input: NonNullable<Parameters<typeof requestCandidatesPath>[0]>, signal: AbortSignal) {
+  const response = await fetch(requestCandidatesPath(input), { signal, cache: "no-store" });
   if (!response.ok) throw new RequestError(requestError(response.status));
-  return results.parse(await response.json()).items;
+  const page = results.parse(await response.json());
+  if (input.category && input.category !== "all") {
+    page.items = page.items.filter(item => item.category === input.category);
+  }
+  return page;
+}
+
+export async function shareInvitation(text: string) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
+      return "shared";
+    } catch (error) {
+      if (error instanceof Error && error.name === "AbortError") return "cancelled";
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    return "copied";
+  } catch {
+    return "manual";
+  }
 }
 
 export async function submitRequest(app: SavedApp, requested: boolean) {

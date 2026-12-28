@@ -469,6 +469,12 @@ div.studio .back {
 
 .targetPackage { overflow-wrap: anywhere; }
 
+.storeBadge { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem; padding-block: .25rem 1rem; border-bottom: 1px solid var(--studio-line); }
+.storeBadge p { margin: 0; color: var(--store-muted); font-size: .875rem; }
+.storeBadge p:empty { display: none; }
+.storeBadge label { flex-basis: 100%; font-size: .875rem; }
+.storeBadge textarea { display: block; width: 100%; margin-top: .5rem; padding: .65rem; background: var(--studio-control); color: inherit; border: 1px solid var(--studio-line); border-radius: .65rem; resize: vertical; }
+
 .activity h2 {
   margin: 0;
   font-size: 1.15rem;

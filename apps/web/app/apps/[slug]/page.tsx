@@ -1,4 +1,5 @@
-import type { CatalogAppDto } from "@hub/api-client";
+import { publicAppUrl, type CatalogAppDto } from "@hub/api-client";
+import { hubConfig } from "@/server/runtime";
 import { CaretRight } from "@phosphor-icons/react/dist/ssr/CaretRight";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -62,6 +63,7 @@ export default async function AppDetailPage(props: Props) {
       {hasPreview ? "Skip to preview" : "Skip to app details"}
     </a>
     <AppHero name={app.name} category={category} tagline={app.shortDescription} cover={cover}
+      shareUrl={publicAppUrl(hubConfig.hubOrigin, app.slug)}
       icon={app.iconUrl ?? "/dapport-app-fallback.png"} slug={app.slug}
       credit={publisherCredit} rating={<Rating rating={app.solanaMobileRating} />} />
     <div className={styles.body}>

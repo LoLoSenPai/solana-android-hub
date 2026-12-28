@@ -100,7 +100,16 @@
 .categoryToggle, .shortcut { display: none; }
 .categoryToggle { width: 100%; cursor: pointer; }
 
-.categories, .genres {
+.categories {
+  text-wrap: balance;
+  text-align: center;
+}
+.categories .category { white-space: nowrap; margin: 2px 1px; }
+@media (min-width: 1150px) and (max-width: 1399px) {
+  .categories .category { padding-inline: 5px; }
+}
+
+.genres {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 5px;
@@ -146,13 +155,6 @@
 }
 
 .reset:hover { text-decoration: underline; }
-
-.emptyActions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-}
 
 .genres {
   margin: -4px 0 14px;
@@ -318,14 +320,31 @@
 .cardLink:hover .arrow { color: #d8ebff; }
 
 .empty {
-  padding: clamp(20px, 3vw, 33px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 14px;
+  padding: 12px 18px;
   border: 1px solid var(--da-stroke);
   border-radius: 12px;
   background: linear-gradient(125deg, #132233, #0f1929 66%);
 }
 
-.empty h3 { margin: 0; color: var(--da-ink); }
-.empty p { margin: 6px 0 13px; color: var(--da-muted); font-size: .88rem; }
+.empty h3 { margin: 0; color: var(--da-ink); font-size: .96rem; }
+.empty > div { min-width: 0; }
+.empty > div a {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-height: 40px;
+  color: #a4e7fc;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.empty > div a:hover { text-decoration: underline; }
+.empty span { color: var(--da-muted); font-size: .82rem; }
 
 .pagination { margin-top: 18px; text-align: center; }
 .more, .publish {

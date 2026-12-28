@@ -4,7 +4,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   images: {
-    remotePatterns: ["/a/*", "/i/*", "/*"].map(pathname => ({
+    remotePatterns: ["/a/*", "/i/*", "/*", "/_uploads/*/*"].map(pathname => ({
       protocol: "https" as const, hostname: "solanaappstore.com", port: "", pathname, search: ""
     })),
     maximumRedirects: 0,

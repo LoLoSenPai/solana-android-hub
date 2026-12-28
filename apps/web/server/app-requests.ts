@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { SecurityRepository } from "@hub/database";
+import type { CatalogCategory } from "@hub/domain";
 import { requestCandidates, verifyRequestCandidate, type RequestCandidate } from "./app-requests-catalog";
 import { listCatalog } from "./catalog-service";
 import { database, hubConfig } from "./runtime";
@@ -46,10 +47,6 @@ async function availablePackages() {
   return new Set(apps.filter((app) => !app.latestRelease.previewOnly).map((app) => app.latestRelease.packageName));
 }
 
-function matches(candidate: RequestCandidate, query: string) {
-  return candidate.name.toLowerCase().includes(query) || candidate.packageName.toLowerCase().includes(query);
-}
-
 async function savedRequests(available: Set<string>, query: string) {
   const rows = await database<(RequestCandidate & { count: number })[]>`
     select package_name as "packageName", display_name as name, publisher, count from (
@@ -60,37 +57,54 @@ async function savedRequests(available: Set<string>, query: string) {
       order by package_name, requested_at desc, visitor_hash
     ) ranked
     where strpos(lower(display_name), ${query}) > 0 or strpos(lower(package_name), ${query}) > 0
+       or strpos(lower(publisher), ${query}) > 0
     order by count desc, display_name, package_name limit ${limit}
   `;
   return [...rows];
 }
 
-export async function listAppRequests(query: string) {
+type DiscoveryOptions = { category?: CatalogCategory | undefined; browse: boolean; offset: number };
+
+export async function listAppRequests(query: string, { category, browse, offset }: DiscoveryOptions) {
   const search = query.toLowerCase();
   const available = await availablePackages();
-  if (!search) {
+  // The unfiltered endpoint is still the legacy "Most requested" feed.
+  if (!search && !category && !browse) {
     const saved = await savedRequests(available, "");
-    if (!saved.length) return saved;
+    if (!saved.length) return { items: [], nextOffset: null };
     const candidates = await requestCandidates().catch(() => []);
     const icons = new Map(candidates.map((app) => [app.packageName, app.iconUrl]));
-    return saved.map((app) => ({ ...app, iconUrl: icons.get(app.packageName) }));
+    return { items: saved.map((app) => ({ ...app, iconUrl: icons.get(app.packageName) })), nextOffset: null };
   }
   const candidates = await requestCandidates().catch(() => null);
   if (!candidates) {
-    const saved = await savedRequests(available, search);
-    if (saved.length) return saved;
+    // Historical votes have no category. Never show them under an unrelated filter.
+    if (search && !category && !offset) {
+      const saved = await savedRequests(available, search);
+      if (saved.length) return { items: saved, nextOffset: null };
+    }
     throw new Error("Search unavailable");
   }
-  const results = candidates.filter((app) => !available.has(app.packageName) && matches(app, search));
-  const counts = await getAppRequestCounts(results.map((app) => app.packageName));
+  const results = candidates.filter((app) => !available.has(app.packageName) && (!category || category === app.category));
   const rank = (app: RequestCandidate) => {
+    if (!search) return 0;
     const name = app.name.toLowerCase();
-    if (name === search || app.packageName.toLowerCase() === search) return 0;
-    return name.startsWith(search) ? 1 : 2;
+    const pkg = app.packageName.toLowerCase();
+    const publisher = app.publisher?.toLowerCase();
+    if (name === search || pkg === search) return 0;
+    if (name.startsWith(search)) return 1;
+    if (name.includes(search) || pkg.includes(search)) return 2;
+    return publisher?.includes(search) ? 3 : -1;
   };
-  return results.map(({ name, publisher, packageName, iconUrl }) =>
-    ({ name, publisher, packageName, iconUrl, count: counts.get(packageName) ?? 0 }))
-    .sort((a, b) => rank(a) - rank(b) || b.count - a.count || a.name.localeCompare(b.name)).slice(0, limit);
+  const matches = results.map(app => ({ app, rank: rank(app) })).filter(row => row.rank >= 0);
+  const counts = await getAppRequestCounts(matches.map(row => row.app.packageName));
+  const ranked = matches.map(({ app, rank }) => ({ app, rank, count: counts.get(app.packageName) ?? 0 }))
+    .sort((a, b) => a.rank - b.rank || b.count - a.count || (b.app.reviews ?? 0) - (a.app.reviews ?? 0)
+      || a.app.name.localeCompare(b.app.name) || a.app.packageName.localeCompare(b.app.packageName));
+  const items = ranked.slice(offset, offset + limit).map(({ app, count }) => ({
+    name: app.name, publisher: app.publisher, packageName: app.packageName, iconUrl: app.iconUrl, category: app.category, count
+  }));
+  return { items, nextOffset: offset + limit < ranked.length ? offset + limit : null };
 }
 
 export async function setAppRequest(input: { packageName: string; visitorId: string; requested: boolean }) {

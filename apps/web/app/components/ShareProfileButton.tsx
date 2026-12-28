@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { shareProfileLink } from "./share-profile";
+import { shareLink } from "./share-link";
 import styles from "./ShareProfileButton.module.css";
 
 export function ShareProfileButton({ url, title }: { url: string; title: string }) {
@@ -15,7 +15,7 @@ export function ShareProfileButton({ url, title }: { url: string; title: string 
     setMessage("");
     setShowUrl(false);
     try {
-      const result = await shareProfileLink(navigator, { title, url });
+      const result = await shareLink(navigator, { title, url });
       if (result === "shared") setMessage("Profile shared.");
       if (result === "copied") setMessage("Profile link copied.");
       if (result === "manual") {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+export { developerInvite, publicAppUrl, requestCandidatesPath, storeIcon } from "./discovery";
 import {
   CATALOG_CATEGORIES,
   CATALOG_SORTS,

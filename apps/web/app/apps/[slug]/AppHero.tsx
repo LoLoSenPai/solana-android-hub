@@ -2,6 +2,7 @@
 
 import { ArrowLeft } from "@phosphor-icons/react/dist/ssr/ArrowLeft";
 import { downloadHref } from "../../catalog/catalog-links";
+import { ShareAppButton } from "../../components/ShareAppButton";
 import Link from "next/link";
 import { useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent } from "react";
 import styles from "./page.module.css";
@@ -13,6 +14,7 @@ type Props = {
   cover: string;
   icon: string;
   slug: string;
+  shareUrl: string;
   credit: ReactNode;
   rating: ReactNode;
 };
@@ -48,7 +50,7 @@ function catalogueEntry() {
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
 const mix = (a: number, b: number, fraction: number) => a + (b - a) * fraction;
 
-export function AppHero({ name, category, tagline, cover, icon, slug, credit, rating }: Props) {
+export function AppHero({ name, category, tagline, cover, icon, slug, shareUrl, credit, rating }: Props) {
   const stageRef = useRef<HTMLElement>(null);
   const startRef = useRef<HTMLDivElement>(null);
   const spacerRef = useRef<HTMLDivElement>(null);
@@ -179,7 +181,10 @@ export function AppHero({ name, category, tagline, cover, icon, slug, credit, ra
         </div>
       </div>
       <div className={styles.compactCopy} aria-hidden="true"><strong>{name}</strong><span>{tagline}</span></div>
-      <Link className={styles.install} data-part="action" href={downloadHref(slug)}>Install with Dapport</Link>
+      <div className={styles.actions} data-part="action">
+        <ShareAppButton key={shareUrl} name={name} url={shareUrl} />
+        <Link className={styles.install} href={downloadHref(slug)}>Install with Dapport</Link>
+      </div>
     </section>
     <div ref={spacerRef} aria-hidden="true" />
     <div className={styles.mobileIntro}>

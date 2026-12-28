@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { catalogCategorySchema } from "@hub/api-client";
 import { z } from "zod";
 import { allowAppRequest, listAppRequests, setAppRequest } from "../../../../server/app-requests";
 import { packageNameSchema, readLimitedJson } from "../../../../server/app-requests-catalog";
@@ -25,13 +26,21 @@ function unavailable(id: string) {
 
 export async function GET(request: Request) {
   const id = requestId(request);
-  const query = new URL(request.url).searchParams.get("q")?.trim() ?? "";
+  const params = new URL(request.url).searchParams;
+  const query = params.get("q")?.trim() ?? "";
+  const category = catalogCategorySchema.optional().safeParse(params.get("category") ?? undefined);
+  const browse = params.get("browse") ?? "0";
+  const offset = params.get("offset") ?? "0";
+  if (!category.success || !/^[01]$/.test(browse) || !/^(0|[1-9]\d{0,5})$/.test(offset)
+    || (offset !== "0" && !query && !category.data && browse !== "1")) {
+    return apiError(400, "INVALID_QUERY", id, "Check the category and pagination options.");
+  }
   if (query && (query.length < 2 || query.length > 255 || /\p{Cc}/u.test(query))) {
     return apiError(400, "INVALID_QUERY", id, "Search by name or package using 2 to 255 characters.");
   }
   try {
     if (!await allowAppRequest(request)) return limited(id);
-    return success({ items: await listAppRequests(query) }, id);
+    return success(await listAppRequests(query, { category: category.data, browse: browse === "1", offset: Number(offset) }), id);
   } catch {
     return unavailable(id);
   }

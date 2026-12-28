@@ -11,8 +11,8 @@ import { CATEGORIES, categoryLabel, genreLabel } from "../components/catalog-con
 import { AppRequests, AvailableRequests, useAppRequests } from "./AppRequests";
 import { CatalogCard } from "./CatalogCard";
 import styles from "./Catalog.module.css";
-import { catalogUrl } from "./catalog-links";
-import { discoveryThemes, filterCatalogApps } from "./catalog-filters";
+import { appHref, catalogUrl } from "./catalog-links";
+import { catalogResults, discoveryThemes } from "./catalog-filters";
 import type { CatalogListing } from "./catalog-listings";
 
 const PAGE_SIZE = 12;
@@ -38,15 +38,13 @@ export function CatalogClient({ apps, intro }: {
   const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
   const panel = useRef<HTMLDetailsElement>(null);
   const categoryToggle = useRef<HTMLButtonElement>(null);
-  const filtered = useMemo(() => filterCatalogApps(apps, { category, genre, sort, query }),
+  const { filtered, outside } = useMemo(() => catalogResults(apps, { category, genre, sort, query }),
     [apps, category, genre, sort, query]);
   const shown = filtered.slice(0, limit);
-  const hasFilters = Boolean(query || category !== "all" || sort === "name" || view === "list");
-  const emptyCategory = category !== "all" && !apps.some((app) => app.category === category);
-  const emptyInventory = emptyCategory || !apps.length;
+  const hasFilters = category !== "all" || sort === "name" || view === "list";
   const total = `${filtered.length} ${filtered.length === 1 ? "app" : "apps"}`;
-  const searchOnly = Boolean(query.trim()) && !filtered.length;
   const categoryName = category === "all" ? "All apps" : categoryLabel(category);
+  const scope = genre !== "all" ? `${genreLabel(genre)} games` : categoryName;
 
   useLayoutEffect(() => {
     let active = true;
@@ -93,8 +91,12 @@ export function CatalogClient({ apps, intro }: {
     history.replaceState(null, "", catalogUrl(location.href, changes));
   };
   const clear = () => {
-    apply({ category: "", genre: "", query: "", sort: "", view: "" });
-    document.getElementById("catalog-search")?.focus();
+    if (hasFilters) {
+      apply({ category: "", genre: "", sort: "", view: "" });
+    } else {
+      apply({ query: "" });
+      document.getElementById("catalog-search")?.focus();
+    }
   };
   const chooseCategory = (id: CatalogCategory | "all") => {
     apply({ category: id === "all" ? "" : id, ...(id === "games" ? {} : { genre: "" }) });
@@ -127,9 +129,9 @@ export function CatalogClient({ apps, intro }: {
       <AvailableRequests requests={requests} apps={apps} />
       <header className={styles.heading}>
         <h2 id="apps-title">{query.trim() ? "Search results" : "Apps"}</h2>
-        {!searchOnly && <p className={styles.count} role="status" aria-atomic="true">{shown.length < filtered.length ? `Showing ${shown.length} of ${total}` : total}</p>}
+        {!!filtered.length && <p className={styles.count} role="status" aria-atomic="true">{shown.length < filtered.length ? `Showing ${shown.length} of ${total}` : `${total} available`}</p>}
         <div className={styles.controls}>
-          {(filtered.length > 0 || searchOnly) && hasFilters && <button className={styles.reset} type="button" onClick={clear}>Clear filters</button>}
+          {(hasFilters || query) && <button className={styles.reset} type="button" onClick={clear}>{hasFilters ? "Clear filters" : "Clear search"}</button>}
           <details ref={panel} className={styles.filters}>
             <summary className={sort === "name" || view === "list" ? styles.hasFilters : undefined}>
               <SlidersHorizontal size={18} aria-hidden="true" /> Filters
@@ -190,14 +192,24 @@ export function CatalogClient({ apps, intro }: {
             }}>Show more apps</button>
           </div>}
         </>
-      ) : !searchOnly && (
-        <div className={styles.empty}>
-          <h3>{emptyCategory ? `No apps in ${categoryName} yet` : emptyInventory ? "No apps on Dapport yet" : "No matching apps"}</h3>
-          <p>{emptyInventory ? "Publishers can opt in to list their apps on Dapport." : "Try another search or clear the filters."}</p>
-          <div className={styles.emptyActions}>
-            {emptyInventory && <Link className={styles.publish} href="/publisher">Publish on Dapport <ArrowRight size={18} aria-hidden="true" /></Link>}
-            {hasFilters && <button type="button" className={styles.reset} onClick={clear}>{emptyInventory ? "Browse all apps" : "Clear filters"}</button>}
-          </div>
+      ) : (
+        <div className={styles.empty} role="status">
+          {outside.length ? (
+            <div>
+              <h3>Available outside your filters</h3>
+              {outside.slice(0, 3).map(app => (
+                <Link key={app.id} id={`catalog-card-${app.slug}`} href={appHref(app.slug)} onClick={event => remember(event, app.slug)}>
+                  {app.name} <span>· {categoryLabel(app.category)}</span> <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              ))}
+            </div>
+          ) : <h3>{query.trim()
+            ? `No matching apps available${category === "all" ? "" : ` in ${scope}`}`
+            : category === "all" ? "No apps on Dapport yet" : `No apps available in ${scope} yet`}</h3>}
+          {category !== "all" && <button type="button" className={styles.reset} onClick={() => chooseCategory("all")}>
+            {query.trim() ? "Search all categories" : "Browse all apps"}
+          </button>}
+          {!apps.length && !query.trim() && <Link className={styles.publish} href="/publisher">Publish on Dapport <ArrowRight size={18} aria-hidden="true" /></Link>}
         </div>
       )}
       {!query.trim() && category === "all" && themes.length > 0 && (
@@ -213,7 +225,8 @@ export function CatalogClient({ apps, intro }: {
           ))}
         </div>
       )}
-      <AppRequests requests={requests} apps={apps} query={!filtered.length ? query.trim() : ""} />
+      <AppRequests requests={requests} apps={apps} query={query.trim()} category={category}
+        hasResults={!!filtered.length || !!outside.length} genre={genre} onClearGenre={() => apply({ genre: "" })} />
     </section>
   </>;
 }

@@ -10,12 +10,22 @@ function normalize(value: string) {
   return value.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 }
 
-export function filterCatalogApps<T extends SearchableApp>(apps: readonly T[], input: {
+type CatalogFilters = {
   category: "all" | CatalogCategory;
   genre: "all" | GameGenre;
   sort: CatalogSortMode;
   query: string;
-}): readonly T[] {
+};
+
+export function catalogResults<T extends SearchableApp>(apps: readonly T[], input: CatalogFilters) {
+  const filtered = filterCatalogApps(apps, input);
+  const outside = !filtered.length && input.query.trim() && (input.category !== "all" || input.genre !== "all")
+    ? filterCatalogApps(apps, { ...input, category: "all", genre: "all" })
+    : [];
+  return { filtered, outside };
+}
+
+export function filterCatalogApps<T extends SearchableApp>(apps: readonly T[], input: CatalogFilters): readonly T[] {
   const normalizedQuery = normalize(input.query.trim());
   return apps
     .filter((app) => input.category === "all" || app.category === input.category)
