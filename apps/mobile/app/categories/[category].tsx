@@ -4,10 +4,12 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AppCard } from "@/components/AppCard";
+import { AppRequests } from "@/components/AppRequests";
 import { HubSymbol } from "@/components/HubSymbol";
 import {
   categoryDefinition,
-  filterAndSortApps,
+  countCategory,
+  discoverApps,
   localStatusForApp,
   type BrowseSort,
   type GenreFilter
@@ -24,13 +26,13 @@ const SORTS: readonly { id: BrowseSort; label: string }[] = [
 
 export default function CategoryScreen() {
   const router = useRouter();
-  const { category: categoryParam } = useLocalSearchParams<{ category: string }>();
+  const { category: categoryParam, q } = useLocalSearchParams<{ category: string; q?: string }>();
   const category = categoryDefinition(categoryParam).id;
   const definition = categoryDefinition(category);
   const isGames = category === "games";
   const [apps, setApps] = useState<readonly CatalogAppDto[]>([]);
   const { installedApps } = useInstalledApps();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(typeof q === "string" ? q : "");
   const [sort, setSort] = useState<BrowseSort>("recent");
   const [genre, setGenre] = useState<GenreFilter>("all");
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -55,7 +57,7 @@ export default function CategoryScreen() {
     () => new Map(installedApps.map((app) => [app.packageName, app])),
     [installedApps]
   );
-  const results = useMemo(() => filterAndSortApps({
+  const { results, otherCategories, canBroaden, canRequest } = useMemo(() => discoverApps({
     apps,
     category,
     query,
@@ -65,16 +67,12 @@ export default function CategoryScreen() {
     genre: isGames ? genre : "all",
     installedByPackage
   }), [apps, category, genre, installedByPackage, isGames, query, sort]);
-  const categoryAppCount = useMemo(
-    () => filterAndSortApps({ apps, category, query: "", availability: "all", trust: "all", sort: "recent", genre: "all", installedByPackage }).length,
-    [apps, category, installedByPackage]
-  );
+  const categoryAppCount = countCategory(apps, category);
   const hasActiveFilters = sort !== "recent" || (isGames && genre !== "all");
 
   const clearFilters = () => {
     setSort("recent");
     setGenre("all");
-    setQuery("");
   };
 
   return (
@@ -108,10 +106,13 @@ export default function CategoryScreen() {
             placeholderTextColor="#718399"
             selectionColor="#77A7FF"
             value={query}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={255}
             onChangeText={setQuery}
             returnKeyType="search"
           />
-          {query ? <Pressable accessibilityLabel="Clear search" className="p-2" onPress={() => setQuery("")}><HubSymbol name="close" size={20} color="#95A5B7" /></Pressable> : null}
+          {query ? <Pressable accessibilityRole="button" accessibilityLabel="Clear search" className="h-11 w-11 items-center justify-center" onPress={() => setQuery("")}><HubSymbol name="close" size={20} color="#95A5B7" /></Pressable> : null}
         </View>
 
         {isGames ? (
@@ -122,7 +123,7 @@ export default function CategoryScreen() {
         ) : null}
 
         <View className="mt-4 flex-row items-center justify-between">
-          <Text className="text-sm text-muted">{categoryAppCount} {categoryAppCount === 1 ? "app" : "apps"} in this category</Text>
+          <Text className="mr-2 flex-1 text-sm text-muted">{categoryAppCount} {categoryAppCount === 1 ? "app" : "apps"} on Dapport</Text>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Sort and filter apps"
@@ -136,26 +137,50 @@ export default function CategoryScreen() {
           </Pressable>
         </View>
 
-        <View className="mb-4 mt-7 flex-row items-end justify-between">
-          <View>
+        {results.length > 0 && <View className="mb-4 mt-7 flex-row items-center justify-between">
+          <View className="flex-1">
             <Text className="text-[25px] font-bold text-ink">{results.length} {results.length === 1 ? (isGames ? "game" : "app") : (isGames ? "games" : "apps")}</Text>
             <Text className="mt-1 text-xs text-muted">Sorted by {sortLabel(sort).toLocaleLowerCase()}</Text>
           </View>
-          {hasActiveFilters || query ? <Pressable onPress={clearFilters}><Text className="font-semibold text-mint">Clear</Text></Pressable> : null}
-        </View>
+          {hasActiveFilters && <Pressable accessibilityRole="button" className="min-h-12 justify-center" onPress={clearFilters}><Text className="font-semibold text-mint">Reset filters</Text></Pressable>}
+        </View>}
 
         {loading ? <ActivityIndicator className="my-12" color="#77A7FF" /> : null}
         {error ? <View className="mb-4 flex-row rounded-2xl border border-warning bg-surface p-4"><HubSymbol name="info" size={20} color="#FFD58A" /><Text className="ml-3 flex-1 text-warning">{error}</Text></View> : null}
         {!loading ? results.map((app) => <AppCard key={app.id} app={app} localStatus={localStatusForApp(app, installedByPackage)} showCategory={category === "all"} />) : null}
 
         {!loading && !error && results.length === 0 ? (
-          <View className="items-center rounded-[26px] border border-dashed border-line bg-surface px-7 py-12">
-            <HubSymbol name="filter_alt_off" size={38} color="#95A5B7" />
-            <Text className="mt-4 text-lg font-bold text-ink">{hasActiveFilters || query ? "Nothing matches yet" : "No apps here yet"}</Text>
-            <Text className="mt-2 text-center leading-5 text-muted">{hasActiveFilters || query ? "Try another genre or clear the search." : "This category will fill up as more publishers join Dapport."}</Text>
-            {hasActiveFilters || query ? <Pressable className="mt-6 rounded-full bg-mint px-5 py-3" onPress={clearFilters}><Text className="font-bold text-canvas">Clear filters</Text></Pressable> : null}
+          <View className="mt-4">
+            <Text accessibilityLiveRegion="polite" className="leading-5 text-muted">
+              {isGames && genre !== "all" ? `No matching games in ${genreLabel(genre)}.`
+                : query.trim() ? category === "all" ? "No matches on Dapport." : `No matches in ${definition.label} on Dapport.`
+                : "No apps available in this category yet."}
+            </Text>
+            {isGames && genre !== "all" && (
+              <Pressable accessibilityRole="button" className="min-h-12 justify-center self-start" onPress={() => setGenre("all")}>
+                <Text className="font-semibold text-mint">Show all genres</Text>
+              </Pressable>
+            )}
+            {otherCategories.length > 0 && (
+              <View className="mt-5">
+                <Text accessibilityRole="header" className="mb-3 text-xl font-bold text-ink">Available in other categories</Text>
+                {otherCategories.slice(0, 3).map((app) => (
+                  <AppCard key={app.id} app={app} localStatus={localStatusForApp(app, installedByPackage)} />
+                ))}
+              </View>
+            )}
+            {canBroaden && (
+              <Pressable accessibilityRole="button" className="min-h-12 flex-row items-center self-start gap-1"
+                onPress={() => router.push({ pathname: "/categories/[category]", params: { category: "all", q: query } })}>
+                <Text className="font-semibold text-mint">Search all categories</Text>
+                <HubSymbol name="chevron_right" size={18} color="#77A7FF" />
+              </Pressable>
+            )}
           </View>
         ) : null}
+        {!loading && !error && canRequest && (
+          <AppRequests category={category} query={query} apps={apps} installed={installedByPackage} />
+        )}
       </ScrollView>
 
       <FilterSheet

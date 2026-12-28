@@ -56,7 +56,7 @@ export function localStatusForApp(
   return getInstallAction(app.latestRelease, installed) === "update" ? "update" : "installed";
 }
 
-export function filterAndSortApps(input: {
+interface DiscoveryFilters {
   apps: readonly CatalogAppDto[];
   category: BrowseCategory;
   query: string;
@@ -65,16 +65,28 @@ export function filterAndSortApps(input: {
   sort: BrowseSort;
   genre?: GenreFilter;
   installedByPackage: ReadonlyMap<string, LocalInstallRecord>;
-}): readonly CatalogAppDto[] {
-  const normalizedQuery = input.query.trim().toLocaleLowerCase();
+}
+
+export function discoverApps(input: DiscoveryFilters) {
+  const results = filterAndSortApps(input);
+  const canRequest = (!input.genre || input.genre === "all")
+    && input.availability === "all" && input.trust === "all";
+  const canBroaden = input.category !== "all" && !!input.query.trim() && !results.length
+    && (!input.genre || input.genre === "all");
+  const otherCategories = canBroaden ? filterAndSortApps({ ...input, category: "all" }) : [];
+  return { results, otherCategories, canBroaden, canRequest };
+}
+
+export function filterAndSortApps(input: DiscoveryFilters): readonly CatalogAppDto[] {
+  const normalizedQuery = input.query.trim().toLowerCase();
   return input.apps
     .filter((app) => input.category === "all" || app.category === input.category)
     .filter((app) => !input.genre || input.genre === "all" || app.genres.includes(input.genre))
     .filter((app) => {
       if (!normalizedQuery) return true;
-      return [app.name, app.shortDescription, app.description]
+      return [app.name, app.publisher?.displayName, app.latestRelease.packageName, app.shortDescription, app.description]
         .filter((value): value is string => Boolean(value))
-        .some((value) => value.toLocaleLowerCase().includes(normalizedQuery));
+        .some((value) => value.toLowerCase().includes(normalizedQuery));
     })
     .filter((app) => {
       const status = localStatusForApp(app, input.installedByPackage);

@@ -1,6 +1,6 @@
 import type { CatalogAppDto } from "@hub/api-client";
 import { describe, expect, it } from "vitest";
-import { CATEGORY_DEFINITIONS, filterAndSortApps, localStatusForApp } from "./discovery";
+import { CATEGORY_DEFINITIONS, discoverApps, filterAndSortApps, localStatusForApp } from "./discovery";
 import type { LocalInstallRecord } from "@/storage/database";
 import { getLibraryRelease } from "./library-release";
 import { isPublicRelease } from "./public-release";
@@ -41,6 +41,39 @@ const wallet = app({
 });
 
 describe("mobile catalogue discovery", () => {
+  const search = {
+    apps: [game, wallet],
+    category: "wallets", query: " Orbit ", availability: "all", trust: "all", sort: "recent",
+    installedByPackage: new Map<string, LocalInstallRecord>()
+  } as const;
+
+  it("keeps off-category hits separate and broadens without losing the query", () => {
+    expect(discoverApps(search)).toEqual({ results: [], otherCategories: [game], canBroaden: true, canRequest: true });
+    expect(discoverApps({ ...search, category: "all" })).toEqual({
+      results: [game], otherCategories: [], canBroaden: false, canRequest: true
+    });
+    expect(discoverApps({ ...search, query: "   ", apps: [game] })).toEqual({
+      results: [], otherCategories: [], canBroaden: false, canRequest: true
+    });
+  });
+
+  it("finds Android packages and publishers while still offering suggestions alongside matches", () => {
+    expect(discoverApps({ ...search, query: "COM.EXAMPLE.WALLET" }).results).toEqual([wallet]);
+    const published = { ...wallet, publisher: { id: "studio", slug: "studio", displayName: "Seeker Studio" } };
+    expect(discoverApps({ ...search, apps: [published, game], query: "seeker" })).toEqual({
+      results: [published], otherCategories: [], canBroaden: false, canRequest: true
+    });
+  });
+
+  it("keeps request candidates out of genre, trust and installation filters", () => {
+    expect(discoverApps({ ...search, category: "games", genre: "rpg", query: "Keeper" })).toEqual({
+      results: [], otherCategories: [], canBroaden: false, canRequest: false
+    });
+    expect(discoverApps({ ...search, availability: "installed" })).toMatchObject({ otherCategories: [], canRequest: false });
+    expect(discoverApps({ ...search, trust: "server-checked", category: "games", query: "keeper" }))
+      .toMatchObject({ otherCategories: [], canRequest: false });
+  });
+
   it("derives update status only within the installed package", () => {
     expect(localStatusForApp(game, new Map([[installed.packageName, installed]]))).toBe("update");
     expect(localStatusForApp(wallet, new Map([[installed.packageName, installed]]))).toBe("available");

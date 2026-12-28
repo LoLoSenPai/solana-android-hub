@@ -106,6 +106,9 @@ export default function CatalogueScreen() {
             placeholderTextColor="#718399"
             selectionColor="#77A7FF"
             value={query}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={255}
             onChangeText={setQuery}
             returnKeyType="search"
           />
@@ -152,7 +155,7 @@ export default function CatalogueScreen() {
           </>
         ) : (
           <View className="mb-4 mt-8 flex-row items-end justify-between">
-            <Text className="text-[25px] font-bold tracking-[-0.5px] text-ink">Search results</Text>
+            <Text className="text-[25px] font-bold tracking-[-0.5px] text-ink">On Dapport</Text>
             <Text className="text-sm text-muted">{results.length} found</Text>
           </View>
         )}
@@ -163,13 +166,11 @@ export default function CatalogueScreen() {
         )) : null}
 
         {!loading && !error && results.length === 0 ? (
-          <View className="items-center rounded-[24px] border border-dashed border-line bg-surface px-6 py-12">
-            <HubSymbol name="search_off" size={36} color="#95A5B7" />
-            <Text className="mt-4 text-lg font-bold text-ink">No matching apps</Text>
-            <Text className="mt-2 text-center leading-5 text-muted">Try another name or browse a category.</Text>
-          </View>
+          <Text accessibilityLiveRegion="polite" className="leading-5 text-muted">
+            {query.trim() ? "No matching apps on Dapport." : "No apps available yet."}
+          </Text>
         ) : null}
-        {!loading && !error && (!query.trim() || !results.length) && <AppRequests query={query} apps={apps} installed={installedByPackage} />}
+        {!loading && !error && <AppRequests query={query} apps={apps} installed={installedByPackage} />}
       </ScrollView>
     </SafeAreaView>
   );

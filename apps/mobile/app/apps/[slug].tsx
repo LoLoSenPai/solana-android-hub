@@ -1,15 +1,15 @@
-import type { CatalogAppDto } from "@hub/api-client";
+import { publicAppUrl, type CatalogAppDto } from "@hub/api-client";
 import * as Linking from "expo-linking";
 import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Animated, Image, Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Image, Pressable, ScrollView, Share, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppArtwork } from "@/components/AppArtwork";
 import { AppInstallButton } from "@/components/AppInstallButton";
 import { HubSymbol } from "@/components/HubSymbol";
 import { SolanaMobileRating } from "@/components/SolanaMobileRating";
 import { categoryDefinition } from "@/features/catalog/discovery";
-import { loadCatalogApp } from "@/features/catalog/api";
+import { loadCatalogApp, publicWebsiteOrigin } from "@/features/catalog/api";
 import { appSlugFromRoute } from "@/features/catalog/app-route";
 import { humanizePermission, permissionSummary } from "@/features/catalog/release-presentation";
 import { useAppInstall } from "@/features/installer/use-app-install";
@@ -168,7 +168,20 @@ export default function AppDetailScreen() {
         <View style={{ height: expandedHeroHeight }} />
 
         <View className="bg-canvas px-5" style={{ paddingTop: 108 }}>
-          <Text className="text-[32px] font-bold leading-[37px] tracking-[-0.7px] text-ink">{app.name}</Text>
+          <View className="flex-row items-start gap-3">
+            <Text className="flex-1 text-[32px] font-bold leading-[37px] tracking-[-0.7px] text-ink">{app.name}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Share ${app.name} on Dapport`}
+              className="h-12 w-12 items-center justify-center rounded-full border border-line bg-surface active:bg-raised"
+              onPress={() => void Share.share({
+                title: `${app.name} on Dapport`,
+                message: publicAppUrl(publicWebsiteOrigin, app.slug)
+              }).catch(() => Alert.alert("Sharing unavailable", "Please try sharing this app again."))}
+            >
+              <HubSymbol name="share" size={21} color="#77A7FF" />
+            </Pressable>
+          </View>
           {app.publisher ? (
             <Pressable
               accessibilityRole="link"

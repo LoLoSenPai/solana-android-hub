@@ -17,14 +17,15 @@ export async function loadCatalogApp(slug: string): Promise<CatalogAppDto | unde
 }
 
 export const hubOrigin = origin;
+export const publicWebsiteOrigin = readConfiguredOrigin(Constants, "publicWebsiteOrigin") ?? "https://dapport.app";
 
-function readConfiguredOrigin(value: unknown): string | undefined {
+function readConfiguredOrigin(value: unknown, key = "hubOrigin"): string | undefined {
   if (!isRecord(value)) return undefined;
   const expoConfig = value.expoConfig;
   if (!isRecord(expoConfig)) return undefined;
   const extra = expoConfig.extra;
   if (!isRecord(extra)) return undefined;
-  return typeof extra.hubOrigin === "string" ? extra.hubOrigin : undefined;
+  return readStringProperty(extra, key);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

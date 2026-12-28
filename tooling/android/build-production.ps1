@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-  [string]$VersionName = "0.6.1",
-  [int]$VersionCode = 18,
+  [string]$VersionName = "0.6.2",
+  [int]$VersionCode = 19,
   [string]$ShortWorkspace = "C:\hubb03",
   [switch]$ReuseAndroidProject
 )
@@ -84,8 +84,12 @@ try {
   Copy-Item -LiteralPath (Join-Path $workspaceRoot "apps\web\package.json") -Destination (Join-Path $ShortWorkspace "apps\web\package.json") -Force
   $mobileSource = Join-Path $workspaceRoot "apps\mobile"
   $packagesSource = Join-Path $workspaceRoot "packages"
+  # Never copy Gradle's version-specific test metadata into the release workspace.
+  $installerBuild = "modules\app-installer\android\build"
   Sync-Directory $mobileSource (Join-Path $ShortWorkspace "apps\mobile") @(
     (Join-Path $mobileSource "android"),
+    (Join-Path $mobileSource $installerBuild),
+    (Join-Path $ShortWorkspace "apps\mobile\$installerBuild"),
     (Join-Path $mobileSource "ios"),
     (Join-Path $mobileSource "node_modules"),
     (Join-Path $mobileSource ".expo"),
