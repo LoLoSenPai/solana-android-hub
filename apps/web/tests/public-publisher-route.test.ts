@@ -65,7 +65,8 @@ describe("public publisher API", () => {
     expect(result.profile).toEqual(profile);
     expect(result.apps.map((app: { slug: string }) => app.slug)).toEqual(["app-1"]);
     expect(mocks.profile).toHaveBeenCalledWith("test-dev");
-    expect(mocks.candidates).toHaveBeenCalledWith("production", undefined, undefined, profile.id);
+    // Publisher pages list all eligible apps, without the Store bridge's single-app filter.
+    expect(mocks.candidates).toHaveBeenCalledWith("production", undefined, undefined, profile.id, undefined);
   });
 
   it.each(publicQueries)("requires approval and APK validation in production for /publishers/test-dev%s", async (query) => {
