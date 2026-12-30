@@ -18,6 +18,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PublisherAvatar } from "../components/PublisherAvatar";
+import { SeekerHubFeedback } from "../components/SeekerHubFeedback";
 import { PublisherLanding } from "./PublisherLanding";
 import { PublicationHistory } from "./PublicationHistory";
 import { StoreBadge } from "./StoreBadge";
@@ -576,6 +577,7 @@ export function PublisherClient({ termsVersion, previewPackage, hubOrigin }: { t
                       <p>{selectedClaim.packageName}</p>
                     </div>
                     <div className="publisher-manager-actions">
+                      <SeekerHubFeedback placement="studio" appMint={selectedClaim.appMint} packageName={selectedClaim.packageName} />
                       {selectedLiveRelease && selectedClaim.slug ? <Link href={`/apps/${encodeURIComponent(selectedClaim.slug)}`}>View store page <ArrowSquareOut aria-hidden="true" /></Link> : null}
                       {selectedClaim.consentStatus !== "revoked" && selectedClaim.consented ? <button type="button" className="danger-quiet" onClick={() => setRevokingAppMint(selectedClaim.appMint)}><TrashSimple aria-hidden="true" /> Remove</button> : null}
                     </div>

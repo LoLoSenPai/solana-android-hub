@@ -1,4 +1,6 @@
 import { unstable_cache } from "next/cache";
+import { readLimitedJson } from "./limited-json";
+export { readLimitedJson } from "./limited-json";
 import { normalizeCatalogCategory, type CatalogCategory } from "@hub/domain";
 import { z } from "zod";
 import { projectHandle, storeIcon } from "@hub/api-client";
@@ -49,25 +51,6 @@ const feed = z.object({
     }) }))
   }) }) })
 });
-
-export async function readLimitedJson(message: Request | Response, limit: number): Promise<unknown> {
-  const reader = message.body?.getReader();
-  if (!reader) throw new Error("Missing body");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let text = "";
-  let remaining = limit;
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) return JSON.parse(text + decoder.decode()) as unknown;
-      remaining -= value.byteLength;
-      if (remaining < 0) throw new Error("Body too large");
-      text += decoder.decode(value, { stream: true });
-    }
-  } finally {
-    await reader.cancel();
-  }
-}
 
 async function fetchTracker(params: URLSearchParams, maxBytes: number, timeoutMs = 10_000) {
   const response = await fetch(`${tracker}?${params}`, {

@@ -1,0 +1,32 @@
+.feedback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: clamp(16px, 2vw, 24px);
+  border: 1px solid #304658;
+  border-radius: 14px;
+  background: linear-gradient(110deg, #112636, #101b2a);
+}
+
+.feedback > div { flex: 1 1 290px; }
+.feedback p { margin: 7px 0 0; color: var(--muted-text); font-size: 15px; line-height: 1.5; }
+.feedback a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  background: var(--link);
+  color: #0a1926;
+  font-size: 14px;
+  font-weight: 680;
+}
+.feedback a:hover, .feedback a:focus-visible { background: #d3f5ff; }
+
+@media (max-width: 480px) {
+  .feedback a { width: 100%; }
+}

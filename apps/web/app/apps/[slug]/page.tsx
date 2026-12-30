@@ -12,6 +12,7 @@ import { categoryLabel, genreLabel } from "../../components/catalog-config";
 import { PublisherAvatar } from "../../components/PublisherAvatar";
 import { PublisherLinks } from "../../components/PublisherLinks";
 import { ScreenshotRail } from "../../components/ScreenshotRail";
+import { SeekerHubFeedback } from "../../components/SeekerHubFeedback";
 import { AppHero } from "./AppHero";
 import { AppInfo } from "./AppInfo";
 import styles from "./page.module.css";
@@ -73,6 +74,7 @@ export default async function AppDetailPage(props: Props) {
         {description && <section id="about" className={styles.about} aria-labelledby="about-title">
           <h2 id="about-title">About this app</h2><p>{description}</p>
         </section>}
+        <SeekerHubFeedback placement="listing" appMint={app.appMint} packageName={app.latestRelease.packageName} />
         {(publisherCredit || hasAppLinks) && <section className={styles.publisher} aria-label="Publisher">
           {publisherCredit || <h2>Publisher links</h2>}
           <PublisherLinks links={links} label={hasAppLinks ? `Publisher links for ${app.name}` : `${publisherName} links`} />

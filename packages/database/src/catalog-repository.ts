@@ -98,7 +98,8 @@ interface CatalogRow {
 export class CatalogRepository {
   public constructor(private readonly sql: HubSql) {}
 
-  public async listReleaseCandidates(environment: AppEnvironment, query?: string, changedAfter?: Date, publisherId?: string): Promise<readonly CatalogAppRecord[]> {
+  public async listReleaseCandidates(environment: AppEnvironment, query?: string, changedAfter?: Date, publisherId?: string,
+    identity?: { appMint: string; packageName: string }): Promise<readonly CatalogAppRecord[]> {
     const rows = await this.sql<CatalogRow[]>`
       select
         a.id as app_id,
@@ -209,6 +210,7 @@ export class CatalogRepository {
         and a.distribution_enabled = true
         and a.revoked_at is null
         and a.suspended_at is null
+        and (${identity?.appMint ?? null}::text is null or (a.app_mint = ${identity?.appMint ?? null} and a.package_name = ${identity?.packageName ?? null}))
         and (${publisherId ?? null}::uuid is null or a.publisher_id = ${publisherId ?? null}::uuid)
         and (${changedAfter ?? null}::timestamptz is null or r.updated_at > ${changedAfter ?? null})
         and (${query ?? null}::text is null or a.search_document @@ plainto_tsquery('simple', ${query ?? null}))

@@ -27,9 +27,18 @@ const MAX_RESPONSE_BYTES = 64 * 1024;
 const REQUEST_TIMEOUT_MS = 5_000;
 const androidPackageSchema = z.string().trim().min(3).max(255)
   .regex(/^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/);
+const storeImage = z.object({ uri: z.string() }).nullable().catch(null);
 const releaseSchema = z.object({
+  displayName: z.string().optional().catch(undefined),
+  description: z.string().optional().catch(undefined),
+  icon: storeImage.optional(),
+  banner: storeImage.optional(),
+  screenshots: z.array(storeImage).optional().catch(undefined),
+  installFile: z.object({ sha256: z.string() }).optional().catch(undefined),
   media: z.array(z.object({ purpose: z.string(), uri: z.string() })).optional(),
   androidDetails: z.object({
+    version: z.string().optional().catch(undefined),
+    certFingerprint: z.string().optional().catch(undefined),
     versionCode: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)
   }).nullable()
 }).nullable();
@@ -174,19 +183,51 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
     return this.catalogPromise;
   }
 
-  // Only consented apps with several listing NFTs need this extra request.
-  // Resolve the release in the same consumer feed, never a draft/detail endpoint.
   public async lookupListingMedia(androidPackage: string, versionCode: bigint) {
+    const listing = await this.lookupListing(androidPackage, versionCode, "media");
+    return listing?.media ?? null;
+  }
+
+  // Read the name and media from the very same visible package/version.
+  public async lookupListingWithName(androidPackage: string, versionCode: bigint, signal?: AbortSignal) {
+    try {
+      return await this.lookupListing(androidPackage, versionCode, "namedMedia");
+    } catch (error) {
+      if (!(error instanceof OfficialProviderError) || error.code !== "DISPLAY_NAME_UNAVAILABLE") throw error;
+      // Discard the partial response. Recheck the exact row without the optional field.
+      signal?.throwIfAborted();
+      const media = await this.lookupListingMedia(androidPackage, versionCode);
+      return media ? { media, displayName: undefined } : null;
+    }
+  }
+
+  // SeekerHub only: never use the detail resolver, which can include portal drafts.
+  public async lookupSeekerHubRelease(
+    androidPackage: string, versionCode: bigint, signal: AbortSignal
+  ): Promise<z.infer<typeof releaseSchema>> {
+    signal.throwIfAborted();
+    try {
+      return await this.lookupListing(androidPackage, versionCode, "seekerHub", signal);
+    } catch {
+      // Discard partial GraphQL results; optional copy and images must not gate publication.
+      signal.throwIfAborted();
+      const core = await this.lookupListing(androidPackage, versionCode, "seekerHubCore", signal);
+      return core && { androidDetails: core.androidDetails, installFile: core.installFile };
+    }
+  }
+
+  private async lookupListing(androidPackage: string, versionCode: bigint, fields: Exclude<ListingFields, "version">, signal?: AbortSignal) {
     const catalog = await this.loadVisibleCatalog();
     const page = this.listingPages.get(androidPackage);
     if (page === undefined || catalog.get(androidPackage) !== versionCode) return null;
-    const result = await this.fetchPage(page, true);
+    signal?.throwIfAborted();
+    const result = await this.fetchPage(page, fields, signal);
     for (const { node } of result.data?.explore.units.edges ?? []) {
       if (node.__typename !== "DAppsByCategoryUnit") continue;
       for (const { node: item } of node.dApps?.edges ?? []) {
         const details = item.lastRelease?.androidDetails;
         if (item.androidPackage === androidPackage && details && BigInt(details.versionCode) === versionCode) {
-          return item.lastRelease?.media ?? null;
+          return item.lastRelease;
         }
       }
     }
@@ -235,8 +276,8 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
     throw new OfficialProviderError("OFFICIAL_PROVIDER_CATALOG_LIMIT_REACHED");
   }
 
-  private async fetchPage(page: number, withMedia = false): Promise<z.infer<typeof exploreResponseSchema>> {
-    const limit = withMedia ? 2 * 1024 * 1024 : MAX_RESPONSE_BYTES;
+  private async fetchPage(page: number, fields: ListingFields = "version", signal?: AbortSignal): Promise<z.infer<typeof exploreResponseSchema>> {
+    const limit = fields === "version" ? MAX_RESPONSE_BYTES : 2 * 1024 * 1024;
     const response = await this.fetchImpl(SOLANA_MOBILE_GRAPHQL_ENDPOINT, {
       method: "POST",
       headers: {
@@ -246,11 +287,14 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
         referer: "https://dapport.app/",
         "user-agent": "Dapport/1.0 (+https://dapport.app)"
       },
-      body: JSON.stringify({ query: buildExploreQuery(page, withMedia) }),
+      body: JSON.stringify({ query: buildExploreQuery(page, fields) }),
       redirect: "error",
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+      ...(signal ? { cache: "no-store" as const } : {}),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) : AbortSignal.timeout(REQUEST_TIMEOUT_MS)
     });
-    if (!response.ok) throw new OfficialProviderError("OFFICIAL_PROVIDER_HTTP_ERROR");
+    if (!response.ok && !(fields === "namedMedia" && response.status === 400)) {
+      throw new OfficialProviderError("OFFICIAL_PROVIDER_HTTP_ERROR");
+    }
 
     const contentLength = Number(response.headers.get("content-length") ?? 0);
     if (contentLength > limit) throw new OfficialProviderError("OFFICIAL_PROVIDER_RESPONSE_TOO_LARGE");
@@ -265,6 +309,10 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
     } catch {
       throw new OfficialProviderError("OFFICIAL_PROVIDER_INVALID_JSON");
     }
+    if (fields === "namedMedia" && displayNameErrors.safeParse(json).success) {
+      throw new OfficialProviderError("DISPLAY_NAME_UNAVAILABLE");
+    }
+    if (!response.ok) throw new OfficialProviderError("OFFICIAL_PROVIDER_HTTP_ERROR");
     const parsed = exploreResponseSchema.safeParse(json);
     if (!parsed.success) throw new OfficialProviderError("OFFICIAL_PROVIDER_INVALID_RESPONSE");
     if (parsed.data.errors?.length) throw new OfficialProviderError("OFFICIAL_PROVIDER_GRAPHQL_ERROR");
@@ -309,9 +357,25 @@ export class OfficialSolanaMobileApprovalProvider implements SolanaMobileApprova
   }
 }
 
-function buildExploreQuery(page: number, withMedia = false): string {
+type ListingFields = "version" | "media" | "namedMedia" | "seekerHub" | "seekerHubCore";
+
+const displayNameErrors = z.object({
+  errors: z.array(z.object({
+    message: z.string().optional(),
+    path: z.array(z.union([z.string(), z.number()])).optional()
+  }).refine(error => error.path ? error.path.at(-1) === "displayName" : /\bdisplayName\b/.test(error.message ?? ""))).min(1)
+});
+
+function buildExploreQuery(page: number, fields: ListingFields): string {
   const context = `{locale: "${SEEKER_STORE_CONTEXT.locale}", platformSdk: ${SEEKER_STORE_CONTEXT.platformSdk}, pixelDensity: ${SEEKER_STORE_CONTEXT.pixelDensity}, model: "${SEEKER_STORE_CONTEXT.model}"}`;
   const after = page === 0 ? "" : `, after: "${page * PAGE_SIZE}"`;
+  const media = fields === "media" || fields === "namedMedia" ? " media { purpose uri }" : "";
+  const name = fields === "namedMedia" ? " displayName" : "";
+  const technical = fields === "seekerHub" || fields === "seekerHubCore"
+    ? "androidDetails { versionCode version certFingerprint } installFile { sha256 }"
+    : "androidDetails { versionCode }";
+  const presentation = fields === "seekerHub"
+    ? " displayName description icon { uri } banner { uri } screenshots { uri }" : "";
   return `query DapportOfficialCatalogLookup {
     explore {
       units(systemContext: ${context}) {
@@ -325,7 +389,7 @@ function buildExploreQuery(page: number, withMedia = false): string {
                   node {
                     androidPackage
                     lastRelease(systemContext: ${context}) {
-                      androidDetails { versionCode }${withMedia ? " media { purpose uri }" : ""}
+                      ${technical}${media}${name}${presentation}
                     }
                   }
                 }

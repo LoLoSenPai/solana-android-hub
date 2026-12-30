@@ -8,6 +8,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 
 export interface HardenedFetchOptions {
+  rejectRedirects?: boolean;
   maxBytes?: number;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
@@ -32,6 +33,10 @@ export async function fetchHardenedJson(url: string, options: HardenedFetchOptio
       : await fetchPinnedResponse(current, addresses[0]!, timeoutMs);
 
     if (isRedirect(response.status)) {
+      if (options.rejectRedirects) {
+        await response.body?.cancel();
+        throw new Error("METADATA_REDIRECT_REJECTED");
+      }
       const location = response.headers.get("location");
       if (!location || redirect === MAX_REDIRECTS) throw new Error("METADATA_REDIRECT_REJECTED");
       current = new URL(location, current);

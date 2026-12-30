@@ -1,5 +1,5 @@
 import type { Asset } from "helius-sdk/types/das";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { HeliusReleaseDiscovery, type DasDiscoveryClient, type DasSearchParameters } from "../src/index.js";
 
 function asset(id: string): Asset {
@@ -29,6 +29,57 @@ describe("DAS discovery", () => {
       { authorityAddress: "wallet", page: 1, limit: 1000 },
       { ownerAddress: "wallet", tokenType: "nonFungible", page: 1, limit: 1000 }
     ]));
+  });
+
+  it("bounds interactive discovery to one page and rejects overflow, partial pages and duplicates", async () => {
+    const pages = [
+      { items: [asset("one")], total: 1 },
+      { items: [asset("one"), asset("two"), asset("three")], total: 3 },
+      { items: [asset("one")], total: 2 },
+      { items: [asset("one"), asset("one")], total: 2 }
+    ];
+    let calls = 0;
+    const discovery = new HeliusReleaseDiscovery({
+      searchAssets: () => { throw new Error("unexpected search"); },
+      getAssetsByGroup(query) {
+        expect(query).toEqual({ page: 1, groupKey: "collection", groupValue: "app", limit: 3 });
+        return Promise.resolve(pages[calls++]!);
+      }
+    });
+    const controller = new AbortController();
+    const read = () => discovery.discoverBoundedReleases("app", 2, controller.signal);
+    expect((await read()).map(a => a.mint)).toEqual(["one"]);
+    for (let i = 0; i < 3; i++) await expect(read()).rejects.toThrow("INCOMPLETE_RELEASE_DISCOVERY");
+    controller.abort();
+    await expect(read()).rejects.toThrow();
+    expect(calls).toBe(4);
+  });
+
+  it("bounds wallet hints, excludes burnt assets, deduplicates and never crawls overflow", async () => {
+    const searchAssets = vi.fn<DasDiscoveryClient["searchAssets"]>()
+      .mockResolvedValueOnce({ items: [asset("one"), { ...asset("burnt"), burnt: true }], total: 2 })
+      .mockResolvedValueOnce({ items: [asset("one"), asset("two"), asset("three")], total: 30 });
+    const discovery = new HeliusReleaseDiscovery({ searchAssets, getAssetsByGroup: vi.fn() });
+    const page = await discovery.discoverBoundedWalletMints("wallet", 2, new AbortController().signal);
+    expect(page).toStrictEqual({ mints: ["one", "two"], partial: true });
+    expect(searchAssets.mock.calls).toEqual([
+      [{ authorityAddress: "wallet", page: 1, limit: 3 }],
+      [{ ownerAddress: "wallet", tokenType: "nonFungible", page: 1, limit: 3 }]
+    ]);
+  });
+
+  it("marks one unavailable source partial but fails when neither source can be read", async () => {
+    const searchAssets = vi.fn<DasDiscoveryClient["searchAssets"]>()
+      .mockResolvedValueOnce({ items: [asset("one")], total: 1 })
+      .mockRejectedValue(new Error("offline"));
+    const discovery = new HeliusReleaseDiscovery({ searchAssets, getAssetsByGroup: vi.fn() });
+    const controller = new AbortController();
+    const read = () => discovery.discoverBoundedWalletMints("wallet", 20, controller.signal);
+    expect(await read()).toStrictEqual({ mints: ["one"], partial: true });
+    await expect(read()).rejects.toThrow("WALLET_DISCOVERY_UNAVAILABLE");
+    controller.abort();
+    await expect(read()).rejects.toThrow();
+    expect(searchAssets).toHaveBeenCalledTimes(4);
   });
 
   it("starts group pagination at page one", async () => {

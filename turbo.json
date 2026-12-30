@@ -28,6 +28,9 @@
         "NEXT_PUBLIC_HUB_ANDROID_APK_VERSION",
         "NEXT_PUBLIC_HUB_ANDROID_APK_VERSION_CODE",
         "RELEASE_PUBLICATION_GATE",
+        "SEEKERHUB_BRIDGE_ENABLED",
+        "SEEKERHUB_LOCAL_PORT",
+        "SEEKERHUB_VERIFICATION_ENABLED",
         "SESSION_PEPPER",
         "SOLANA_NETWORK"
       ],
@@ -37,12 +40,35 @@
       "cache": false,
       "persistent": true
     },
+    "@hub/web#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "APP_ENV",
+        "HELIUS_API_KEY",
+        "SEEKERHUB_BRIDGE_ENABLED",
+        "SEEKERHUB_LOCAL_PORT",
+        "SEEKERHUB_VERIFICATION_ENABLED",
+        "SEEKERHUB_VERIFICATION_SECRET"
+      ]
+    },
     "lint": {
       "dependsOn": ["^lint"]
     },
     "test": {
       "dependsOn": ["^build"],
       "env": ["DATABASE_TEST_URL"],
+      "outputs": ["coverage/**"]
+    },
+    "@hub/config#test": {
+      "dependsOn": ["^build"],
+      "env": ["DATABASE_TEST_URL"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.env.example",
+        "$TURBO_ROOT$/.env.production.example",
+        "$TURBO_ROOT$/turbo.json"
+      ],
       "outputs": ["coverage/**"]
     },
     "test:watch": {

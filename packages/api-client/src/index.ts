@@ -112,6 +112,14 @@ export const catalogAppDtoSchema = z.object({
   latestRelease: releaseDtoSchema
 });
 
+const feedbackPage = z.object({
+  enabled: z.literal(true),
+  origin: z.literal("https://seeker-hub.lololabs.xyz"),
+  liveId: z.uuidv4(),
+  appMint: z.string(),
+  packageName: z.string()
+});
+
 export const catalogResponseSchema = z.object({
   items: z.array(catalogAppDtoSchema),
   nextCursor: z.string().nullable(),
@@ -144,6 +152,20 @@ export class HubApiClient {
 
   public async getConfig(): Promise<PublicConfigDto> {
     return publicConfigDtoSchema.parse(await this.getJson("/api/v1/config"));
+  }
+
+  public async getAppFeedback(appMint: string, packageName: string) {
+    const url = new URL("/api/v1/integrations/seekerhub/page", this.origin);
+    url.searchParams.set("appMint", appMint);
+    url.searchParams.set("packageName", packageName);
+    try {
+      const page = feedbackPage.safeParse(await this.getJson(url));
+      if (!page.success || page.data.appMint !== appMint || page.data.packageName !== packageName) return null;
+      return { appMint, packageName, liveId: page.data.liveId };
+    } catch {
+      // An older/offline Dapport server must not prevent opening an app.
+      return null;
+    }
   }
 
   public async getPublicPublisherProfile(slug: string, input: { channel?: CatalogChannel } = {}): Promise<PublicPublisherProfileDto> {

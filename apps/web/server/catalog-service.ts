@@ -16,6 +16,7 @@ const repository = new CatalogRepository(database);
 type CatalogInput = {
   channel: CatalogChannel;
   publisherId?: string;
+  identity?: { appMint: string; packageName: string };
   query?: string;
   category?: CatalogCategory;
   sort?: CatalogSort;
@@ -24,7 +25,7 @@ type CatalogInput = {
 };
 
 export async function listCatalog(input: CatalogInput): Promise<readonly CatalogAppDto[]> {
-  const records = await repository.listReleaseCandidates(hubConfig.appEnvironment, input.query, undefined, input.publisherId);
+  const records = await repository.listReleaseCandidates(hubConfig.appEnvironment, input.query, undefined, input.publisherId, input.identity);
   return selectCatalog(groupByApp(records), input);
 }
 

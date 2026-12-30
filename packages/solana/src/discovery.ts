@@ -49,6 +49,54 @@ export class HeliusReleaseDiscovery {
     return dedupe([...authorityAssets, ...ownerAssets]).map(mapAsset);
   }
 
+  // Only mint hints cross this boundary. Never use indexed metadata as proof or a fetch target.
+  public async discoverBoundedWalletMints(wallet: string, limit: number, signal: AbortSignal) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit >= PAGE_SIZE) throw new RangeError("INVALID_WALLET_LIMIT");
+    const queries: DasSearchParameters[] = [
+      { authorityAddress: wallet, page: 1, limit: limit + 1 },
+      { ownerAddress: wallet, tokenType: "nonFungible", page: 1, limit: limit + 1 }
+    ];
+    const mints = new Set<string>();
+    let partial = false;
+    let succeeded = false;
+    for (const query of queries) {
+      signal.throwIfAborted();
+      if (mints.size >= limit) {
+        partial = true;
+        break;
+      }
+      try {
+        const page = await dasRead(() => {
+          signal.throwIfAborted();
+          return this.das.searchAssets(query);
+        });
+        const { items, total } = page;
+        if (!Array.isArray(page.items) || !Number.isSafeInteger(total) || total < 0) throw new Error("INVALID_DAS_PAGE");
+        if (items.length !== total || items.length > limit) partial = true;
+        for (const item of items.slice(0, limit + 1)) {
+          if (item?.burnt === true || item?.compression?.compressed === true) continue;
+          if (typeof item?.id !== "string" || item.burnt !== false) {
+            partial = true;
+            continue;
+          }
+          if (mints.size >= limit) {
+            partial = true;
+            break;
+          }
+          mints.add(item.id);
+        }
+        succeeded = true;
+      } catch (error) {
+        signal.throwIfAborted();
+        partial = true;
+        if (error instanceof Error && error.message === "HELIUS_RATE_LIMITED") break;
+      }
+    }
+    signal.throwIfAborted();
+    if (!succeeded) throw new Error("WALLET_DISCOVERY_UNAVAILABLE");
+    return { mints: [...mints], partial };
+  }
+
   public async discoverReleases(appMint: string): Promise<readonly DiscoveryAsset[]> {
     const assets = await this.paginate((page) => this.das.getAssetsByGroup({
       groupKey: "collection",
@@ -57,6 +105,18 @@ export class HeliusReleaseDiscovery {
       limit: PAGE_SIZE
     }));
     return dedupe(assets).map(mapAsset);
+  }
+
+  // Interactive checks must not crawl an unbounded collection or trust a partial page.
+  public async discoverBoundedReleases(appMint: string, limit: number, signal: AbortSignal): Promise<readonly DiscoveryAsset[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit >= PAGE_SIZE) throw new RangeError("INVALID_RELEASE_LIMIT");
+    const result = await dasRead(() => {
+      signal.throwIfAborted();
+      return this.das.getAssetsByGroup({ groupKey: "collection", groupValue: appMint, page: 1, limit: limit + 1 });
+    });
+    if (result.items.length > limit || result.total !== result.items.length ||
+      dedupe(result.items).length !== result.items.length) throw new Error("INCOMPLETE_RELEASE_DISCOVERY");
+    return result.items.map(mapAsset);
   }
 
   private async paginate(
